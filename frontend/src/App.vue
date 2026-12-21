@@ -3,6 +3,7 @@ import { reactive, ref } from 'vue'
 import { CircleAlert, X } from '@lucide/vue'
 
 import { generateTripPlan, getApiErrorMessage } from './api/plans'
+import AgentTracePanel from './components/AgentTracePanel.vue'
 import AppFooter from './components/AppFooter.vue'
 import AppHeader from './components/AppHeader.vue'
 import EmptyState from './components/EmptyState.vue'
@@ -11,12 +12,13 @@ import PlanOverview from './components/PlanOverview.vue'
 import PlanSkeleton from './components/PlanSkeleton.vue'
 import PlanTimeline from './components/PlanTimeline.vue'
 import PlannerForm from './components/PlannerForm.vue'
-import QuickLookupPlaceholder from './components/QuickLookupPlaceholder.vue'
+import QuickLookupCard from './components/QuickLookupCard.vue'
 import RevisionPanel from './components/RevisionPanel.vue'
-import type { PlanFormState, PlanRequest, TripPlan } from './types/plan'
+import { DEFAULT_CITY } from './constants/cities'
+import type { DayPlan, PlanFormState, PlanRequest, PeriodPlan, TripPlan } from './types/plan'
 
 const DEFAULT_FORM: PlanFormState = {
-  city: '合肥',
+  city: DEFAULT_CITY,
   days: 2,
   budget: 500,
   preference: '学生穷游',
@@ -29,6 +31,8 @@ const isRevising = ref(false)
 const errorMessage = ref('')
 const revisionNotice = ref('')
 const revisionError = ref('')
+/** 最近一次迭代中被修改的时段，格式 `${day_index}-${period}`，用于在卡片上显示「已修改」 */
+const modifiedSlots = ref<string[]>([])
 const resultAnchor = ref<HTMLElement | null>(null)
 
 function wait(ms: number): Promise<void> {
@@ -49,9 +53,10 @@ async function handleGenerate(payload: PlanRequest): Promise<void> {
   isGenerating.value = true
   scrollToResults()
   try {
-    // 本地 Mock 接口通常 100ms 内返回；保留最短 550ms，让加载骨架屏可被感知。
+    // 大模型生成通常需要 10-30 秒；保留最短 550ms，让加载骨架屏可被感知。
     const [result] = await Promise.all([generateTripPlan(payload), wait(550)])
     plan.value = result
+    modifiedSlots.value = []
     form.city = result.city
     form.days = result.days
     form.budget = result.budget
@@ -76,21 +81,31 @@ function handleReset(): void {
   errorMessage.value = ''
 }
 
-function describeChanges(previous: TripPlan, updated: TripPlan): string[] {
+interface PeriodChangeSummary {
+  keys: string[]
+  changes: string[]
+}
+
+function collectPeriodChanges(previous: TripPlan, updated: TripPlan): PeriodChangeSummary {
+  const keys: string[] = []
   const changes: string[] = []
   for (const day of updated.daily_plans) {
-    const oldDay = previous.daily_plans.find((item) => item.day_index === day.day_index)
+    const oldDay: DayPlan | undefined = previous.daily_plans.find((item) => item.day_index === day.day_index)
     for (const period of day.periods) {
-      const oldPeriod = oldDay?.periods.find((item) => item.period === period.period)
-      if (
-        oldPeriod &&
-        (oldPeriod.spot_name !== period.spot_name || oldPeriod.title !== period.title)
-      ) {
-        changes.push(`第 ${day.day_index} 天${period.period} → ${period.spot_name}`)
-      }
+      const oldPeriod: PeriodPlan | undefined = oldDay?.periods.find((item) => item.period === period.period)
+      if (!oldPeriod) continue
+      const changed =
+        oldPeriod.spot_name !== period.spot_name ||
+        oldPeriod.title !== period.title ||
+        oldPeriod.transport !== period.transport ||
+        oldPeriod.estimated_cost !== period.estimated_cost ||
+        oldPeriod.student_tip !== period.student_tip
+      if (!changed) continue
+      keys.push(`${day.day_index}-${period.period}`)
+      changes.push(`第 ${day.day_index} 天${period.period}：${oldPeriod.spot_name} → ${period.spot_name}`)
     }
   }
-  return changes
+  return { keys, changes }
 }
 
 async function handleRevise(instruction: string): Promise<void> {
@@ -105,17 +120,19 @@ async function handleRevise(instruction: string): Promise<void> {
         city: previous.city,
         days: previous.days,
         budget: previous.budget,
-        preference: instruction,
+        preference: '学生穷游',
+        instruction,
         current_plan: previous,
       }),
       wait(450),
     ])
-    const changes = describeChanges(previous, updated)
+    const { keys, changes } = collectPeriodChanges(previous, updated)
     plan.value = updated
+    modifiedSlots.value = keys
     revisionNotice.value =
       changes.length > 0
-        ? `已按「${instruction}」更新：${changes.join('；')}。方案编号保持不变，花费已同步重算。`
-        : '已收到修改要求并返回最新行程；本次没有替换具体时段，可以看看总览里的说明，或换个说法再试。'
+        ? `已按「${instruction}」修改：${changes.join('；')}。其余天数与时段保持不变，方案编号 ${updated.plan_id} 未变，花费已同步重算。`
+        : '已收到修改要求并返回最新行程；本次没有替换具体时段，可以换个更明确的说法（例如「第二天下午换成室内免费景点」）再试。'
     form.city = updated.city
     form.days = updated.days
     form.budget = updated.budget
@@ -180,13 +197,17 @@ async function handleRevise(instruction: string): Promise<void> {
                 :error="revisionError"
                 @revise="handleRevise"
               />
-              <PlanTimeline :key="plan.updated_at" :plan="plan" />
+              <PlanTimeline :key="plan.updated_at" :plan="plan" :modified-slots="modifiedSlots" />
+              <AgentTracePanel
+                :steps="plan.agent_trace"
+                :subtitle="`意图识别 → RAG 检索 ${plan.sources.join('、')} → 大模型生成 → 校验合并`"
+              />
             </div>
 
             <EmptyState v-else key="empty" @quick-start="handleQuickPreset" />
           </Transition>
 
-          <QuickLookupPlaceholder />
+          <QuickLookupCard :city="form.city" />
         </section>
       </div>
     </main>

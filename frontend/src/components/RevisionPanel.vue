@@ -72,7 +72,7 @@ function handleSubmit(): void {
           </span>
         </div>
         <p class="mt-1.5 text-sm leading-relaxed text-ink-soft">
-          说清楚“第几天、哪个时段、想换成什么”，我会从合肥知识库里挑一个合适的备选替换，并重新计算花费。
+          说清楚“第几天、哪个时段、想换成什么”，我会从城市知识库里挑一个合适的备选替换，其余时段保持不变，并重新计算花费。
         </p>
 
         <form class="mt-4" novalidate @submit.prevent="handleSubmit">
@@ -129,7 +129,7 @@ function handleSubmit(): void {
           role="status"
         >
           <Loader2 class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-          正在按你的想法调整行程，花费也会同步重算…
+          正在按你的想法局部调整行程，其余时段保持不变，花费同步重算…
         </p>
 
         <p

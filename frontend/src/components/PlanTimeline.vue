@@ -4,9 +4,13 @@ import { computed } from 'vue'
 import type { TripPlan } from '../types/plan'
 import DayTimeline from './DayTimeline.vue'
 
-const props = defineProps<{
-  plan: TripPlan
-}>()
+const props = withDefaults(
+  defineProps<{
+    plan: TripPlan
+    modifiedSlots?: string[]
+  }>(),
+  { modifiedSlots: () => [] },
+)
 
 const periodCount = computed(() =>
   props.plan.daily_plans.reduce((total, day) => total + day.periods.length, 0),
@@ -33,6 +37,7 @@ const periodCount = computed(() =>
         :key="day.day_index"
         :day="day"
         :index="index"
+        :modified-slots="modifiedSlots"
       />
     </div>
   </section>

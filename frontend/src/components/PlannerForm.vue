@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import {
   ArrowRight,
   CalendarDays,
@@ -17,6 +17,7 @@ import {
   Wallet,
 } from '@lucide/vue'
 
+import { CITY_OPTIONS } from '../constants/cities'
 import type { PlanFormState, PlanRequest } from '../types/plan'
 
 const props = defineProps<{
@@ -32,11 +33,11 @@ const emit = defineEmits<{
 
 const formError = ref('')
 const budgetPresets = [300, 500, 800]
-const tips = [
-  '学生证随身带：李鸿章故居等景点可享学生半价。',
-  '免费场馆优先：安徽博物院、地质博物馆、包公园都免费。',
-  '住地铁口青旅、吃官亭路：把预算留给体验，不留给溢价。',
-]
+const tips = computed(() => [
+  `学生证随身带：${props.form.city}等城市的故居、博物馆多数可享学生半价。`,
+  '免费场馆优先：博物馆、城市公园和美术馆通常免费，记得提前预约。',
+  '住地铁口青旅、吃学校周边小吃街：把预算留给体验，不留给溢价。',
+])
 
 function stepDays(delta: number): void {
   const raw = Number(props.form.days)
@@ -67,7 +68,7 @@ function handleSubmit(): void {
   const preference = props.form.preference.trim() || '学生穷游'
 
   if (!city) {
-    formError.value = '请填写目的地，当前版本支持「合肥」。'
+    formError.value = '请选择目的地城市。'
     return
   }
   if (!Number.isInteger(days) || days < 1 || days > 7) {
@@ -151,22 +152,28 @@ function handleSubmit(): void {
               目的地
             </label>
             <div class="relative">
-              <input
+              <select
                 id="plan-city"
                 v-model="form.city"
-                type="text"
-                maxlength="20"
-                placeholder="例如：合肥"
-                autocomplete="off"
-                class="field-input pr-[5.6rem]"
+                class="field-input appearance-none pr-[5.8rem] font-semibold"
                 :disabled="loading"
-              />
-              <span
-                class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded-full bg-forest-50 px-2 py-1 text-[10px] font-semibold text-forest-700"
               >
-                当前仅合肥
+                <option v-for="city in CITY_OPTIONS" :key="city.slug" :value="city.name">
+                  {{ city.name }}
+                </option>
+              </select>
+              <span
+                class="pointer-events-none absolute right-3 top-1/2 inline-flex -translate-y-1/2 items-center gap-1 rounded-full bg-forest-50 px-2 py-1 text-[10px] font-semibold text-forest-700"
+              >
+                已收录 {{ CITY_OPTIONS.length }} 城
+                <svg class="h-3 w-3" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                  <path d="M2.5 4.5 6 8l3.5-3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
               </span>
             </div>
+            <p class="mt-1.5 text-[11px] text-ink-faint">
+              合肥、南京、武汉、杭州、苏州、郑州、徐州、洛阳
+            </p>
           </div>
 
           <div class="grid grid-cols-2 gap-3.5">
@@ -285,16 +292,19 @@ function handleSubmit(): void {
 
           <button type="submit" class="btn-primary w-full" :disabled="loading" :aria-busy="loading">
             <Loader2 v-if="loading" class="h-4 w-4 animate-spin" aria-hidden="true" />
-            <span>{{ loading ? '正在生成行程…' : '生成我的穷游行程' }}</span>
+            <span>{{ loading ? '正在检索知识库并生成行程…' : '生成我的穷游行程' }}</span>
             <ArrowRight v-if="!loading" class="h-4 w-4" aria-hidden="true" />
           </button>
+          <p class="text-center text-[11px] text-ink-faint">
+            由 RAG 知识库 + 大模型生成，通常需要 10-30 秒
+          </p>
         </form>
 
         <div
           class="mt-4 flex items-start gap-2 rounded-xl bg-forest-50/80 px-3 py-2.5 text-[11px] leading-relaxed text-ink-soft"
         >
           <Info class="mt-0.5 h-3.5 w-3.5 shrink-0 text-forest-600" aria-hidden="true" />
-          <span>当前为 MVP-0：行程由合肥静态知识库和规则生成，价格与开放时间出行前请再核对官方公告。</span>
+          <span>当前为 MVP-1：行程由 8 城静态知识库检索 + 大模型生成，价格与开放时间出行前请再核对官方公告。</span>
         </div>
       </div>
     </section>

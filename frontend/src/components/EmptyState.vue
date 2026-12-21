@@ -18,7 +18,7 @@ const emit = defineEmits<{
           下一站，去哪里穷游？
         </h2>
         <p class="mt-3 max-w-md text-sm leading-7 text-ink-soft">
-          填好左边的目的地、天数和预算，或者直接点一下，先看看一份 2 天 1 晚的合肥学生穷游方案长什么样。
+          填好左边的目的地、天数和预算，或者直接点一下，先看看一份 2 天 1 晚的合肥学生穷游方案长什么样。目的地支持合肥、南京、武汉、杭州、苏州、郑州、徐州、洛阳 8 个城市。
         </p>
 
         <button
@@ -34,7 +34,7 @@ const emit = defineEmits<{
         <p class="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-faint">
           <span class="inline-flex items-center gap-1.5">
             <Clock class="h-3.5 w-3.5" aria-hidden="true" />
-            几秒内生成
+            约 10-30 秒生成
           </span>
           <span aria-hidden="true">·</span>
           <span>6 个时段卡片</span>

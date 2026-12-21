@@ -37,6 +37,11 @@ pnpm-debug.log*
 logs/
 tmp/
 .tmp/
+tmp_*.json
+
+# 向量库本地持久化缓存（可重新生成，不提交）
+.chroma/
+backend/.chroma/
 
 # 编辑器与系统文件
 .vscode/

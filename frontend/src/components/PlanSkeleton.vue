@@ -15,7 +15,7 @@ withDefaults(
       <span class="flex h-8 w-8 items-center justify-center rounded-full bg-forest-100 text-forest-700">
         <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
       </span>
-      <span>正在为你翻找{{ city }}的省钱攻略，马上就好…</span>
+      <span>正在检索{{ city }}知识库并生成行程，通常需要 10-30 秒，马上就好…</span>
     </div>
 
     <!-- 总览骨架 -->

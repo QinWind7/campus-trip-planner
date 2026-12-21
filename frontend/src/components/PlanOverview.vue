@@ -59,7 +59,9 @@ const updatedLabel = computed(() => {
   }).format(date)
 })
 
-const planCode = computed(() => props.plan.plan_id.replace(/^plan_/i, 'PLAN-').toUpperCase())
+const planCode = computed(() =>
+  props.plan.plan_id.replace(/^plan[-_]?/i, 'PLAN-').toUpperCase(),
+)
 
 const sourceLabel = computed(() => props.plan.sources.join('、'))
 
@@ -171,7 +173,7 @@ function money(value: number): string {
       <div class="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-[11px] text-cream/50">
         <span class="inline-flex items-center gap-1.5">
           <FileText class="h-3.5 w-3.5" aria-hidden="true" />
-          来源：{{ sourceLabel }} · 静态知识库 Mock
+          来源：{{ sourceLabel }} · 知识库 RAG 引用
         </span>
         <span class="inline-flex items-center gap-1.5">
           <Clock class="h-3.5 w-3.5" aria-hidden="true" />

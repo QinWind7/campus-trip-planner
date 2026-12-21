@@ -30,12 +30,12 @@ import { Compass } from '@lucide/vue'
           class="inline-flex items-center gap-1.5 rounded-full border border-forest-100 bg-white/70 px-2.5 py-1 text-[11px] font-medium text-ink-soft sm:px-3 sm:text-xs"
         >
           <span class="h-1.5 w-1.5 rounded-full bg-forest-500" aria-hidden="true"></span>
-          已收录：合肥
+          已收录：8 城
         </span>
         <span
           class="hidden items-center rounded-full bg-forest-800 px-3 py-1 text-[11px] font-semibold text-cream md:inline-flex"
         >
-          MVP-0 · 静态知识库
+          MVP-1 · RAG + Agent
         </span>
       </div>
     </div>

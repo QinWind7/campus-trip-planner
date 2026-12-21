@@ -44,13 +44,13 @@ const barcode = [
           </h1>
 
           <p class="mt-6 max-w-xl text-[15px] leading-7 text-ink-soft sm:text-base">
-            把目的地、天数和预算说清楚，帮你把<strong class="font-semibold text-ink">免费景点、学生票和平价小吃</strong>排成一张能直接出发的时间表，连避坑提醒也一起带上。
+            把目的地、天数和预算说清楚，帮你从 <strong class="font-semibold text-ink">8 个城市知识库</strong>里检索并排好<strong class="font-semibold text-ink">免费景点、学生票和平价小吃</strong>，生成一张能直接出发的时间表，连避坑提醒和引用来源也一起带上。
           </p>
 
           <div class="mt-6 flex flex-wrap gap-2">
             <span class="chip">
               <MapPin class="h-3.5 w-3.5 text-forest-600" aria-hidden="true" />
-              首站合肥
+              已收录 8 城 · 首站合肥
             </span>
             <span class="chip">
               <Wallet class="h-3.5 w-3.5 text-sun-600" aria-hidden="true" />
@@ -58,7 +58,7 @@ const barcode = [
             </span>
             <span class="chip">
               <Route class="h-3.5 w-3.5 text-forest-600" aria-hidden="true" />
-              景点 + 美食 + 避坑
+              RAG 知识库 + Agent 调度
             </span>
           </div>
         </div>
