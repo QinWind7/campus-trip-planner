@@ -12,22 +12,35 @@ from fastapi.testclient import TestClient
 
 from app.agent.planner import AgentPlanner, get_agent
 from app.core.config import get_settings
+from app.core.db import init_db, reset_engine
 from app.core.llm import LLMClient
+from app.core.security import reset_rate_limiter
 from app.main import app
 from app.rag.service import reset_rag_cache
+
+# 单元测试用 SQLite 内存库替代 MySQL，避免污染本地 campus_trip 数据
+TEST_DATABASE_URL = "sqlite+pysqlite:///:memory:"
 
 FakeChat = Callable[[list[dict[str, str]], dict[str, Any] | None], str]
 
 
 @pytest.fixture(autouse=True)
 def _isolate_runtime(monkeypatch: pytest.MonkeyPatch):
-    """测试默认走离线本地混合检索，且每个用例前后清空依赖覆盖与 RAG 缓存。"""
+    """测试默认走离线本地混合检索 + SQLite 内存库，且每个用例前后清理依赖覆盖与缓存。"""
     monkeypatch.delenv("EMBEDDING_API_KEY", raising=False)
+    monkeypatch.setenv("MYSQL_URL", TEST_DATABASE_URL)
+    monkeypatch.setenv("RATE_LIMIT_PER_MINUTE", "10000")
+    monkeypatch.setenv("APP_API_KEY", "")
     reset_rag_cache()
+    reset_rate_limiter()
+    reset_engine()
+    init_db()
     app.dependency_overrides.clear()
     yield
     app.dependency_overrides.clear()
     reset_rag_cache()
+    reset_rate_limiter()
+    reset_engine()
 
 
 @pytest.fixture

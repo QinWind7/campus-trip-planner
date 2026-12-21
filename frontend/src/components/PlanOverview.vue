@@ -1,15 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import {
-  CalendarDays,
-  Clock,
-  FileText,
-  Info,
-  Lightbulb,
-  MapPin,
-  Sparkles,
-  Wallet,
-} from '@lucide/vue'
+import { CalendarDays, Info, Lightbulb, MapPin, Wallet } from '@lucide/vue'
 
 import type { TripPlan } from '../types/plan'
 
@@ -32,7 +23,8 @@ const summaryParts = computed(() => {
 const savingTip = computed(
   () =>
     summaryParts.value.tip ||
-    '学生证随身带，优先免费景点，自带水杯，住宿选地铁口青旅。',
+    summaryParts.value.body ||
+    '学生证随身带，优先免费景点，住宿选地铁口青旅。',
 )
 
 const percent = computed(() => {
@@ -59,12 +51,6 @@ const updatedLabel = computed(() => {
   }).format(date)
 })
 
-const planCode = computed(() =>
-  props.plan.plan_id.replace(/^plan[-_]?/i, 'PLAN-').toUpperCase(),
-)
-
-const sourceLabel = computed(() => props.plan.sources.join('、'))
-
 function money(value: number): string {
   const amount = Number(value)
   if (!Number.isFinite(amount)) return '0'
@@ -73,113 +59,89 @@ function money(value: number): string {
 </script>
 
 <template>
-  <section
-    class="overview-pattern relative overflow-hidden rounded-[28px] bg-forest-900 p-5 text-cream shadow-lift sm:p-7 lg:p-8"
-    aria-labelledby="plan-overview-heading"
-  >
-    <div class="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-sun-400/15 blur-2xl"></div>
-    <div class="pointer-events-none absolute -bottom-24 -left-10 h-56 w-56 rounded-full bg-forest-400/20 blur-3xl"></div>
+  <section class="card p-4 sm:p-5" aria-labelledby="plan-overview-heading">
+    <div class="flex flex-wrap items-start justify-between gap-2">
+      <div class="min-w-0">
+        <p class="text-xs font-medium text-brand-600">行程总览</p>
+        <h2 id="plan-overview-heading" class="mt-0.5 text-lg font-semibold tracking-tight text-ink sm:text-xl">
+          {{ plan.city }} · {{ plan.days }} 天学生穷游
+        </h2>
+      </div>
+      <span
+        class="max-w-full truncate rounded-md bg-canvas px-2 py-1 font-mono text-[11px] text-ink-faint"
+        :title="`方案编号：${plan.plan_id}`"
+      >
+        {{ plan.plan_id }}
+      </span>
+    </div>
 
-    <div class="relative">
-      <div class="flex flex-wrap items-center justify-between gap-2.5">
-        <span
-          class="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[11px] font-semibold tracking-wide text-cream/90"
-        >
-          <Sparkles class="h-3.5 w-3.5 text-sun-300" aria-hidden="true" />
-          行程总览
+    <dl class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div class="rounded-xl border border-line bg-canvas px-3.5 py-3">
+        <dt class="flex items-center gap-1.5 text-xs text-ink-faint">
+          <MapPin class="h-3.5 w-3.5" aria-hidden="true" />
+          城市
+        </dt>
+        <dd class="mt-1.5 text-lg font-semibold text-ink">{{ plan.city }}</dd>
+      </div>
+      <div class="rounded-xl border border-line bg-canvas px-3.5 py-3">
+        <dt class="flex items-center gap-1.5 text-xs text-ink-faint">
+          <CalendarDays class="h-3.5 w-3.5" aria-hidden="true" />
+          天数
+        </dt>
+        <dd class="mt-1.5 text-lg font-semibold text-ink">
+          {{ plan.days }} <span class="text-sm font-medium text-ink-soft">天</span>
+        </dd>
+      </div>
+      <div class="rounded-xl border border-line bg-canvas px-3.5 py-3">
+        <dt class="flex items-center gap-1.5 text-xs text-ink-faint">
+          <Wallet class="h-3.5 w-3.5" aria-hidden="true" />
+          预算
+        </dt>
+        <dd class="mt-1.5 text-lg font-semibold tabular-nums text-ink">
+          <span class="text-sm font-medium text-ink-soft">¥</span>{{ money(plan.budget) }}
+        </dd>
+      </div>
+      <div class="rounded-xl border border-brand-100 bg-brand-50/70 px-3.5 py-3">
+        <dt class="flex items-center gap-1.5 text-xs text-brand-700">
+          <Wallet class="h-3.5 w-3.5" aria-hidden="true" />
+          预估花费
+        </dt>
+        <dd class="mt-1.5 text-lg font-semibold tabular-nums text-brand-700">
+          <span class="text-sm font-medium">¥</span>{{ money(plan.total_estimated_cost) }}
+        </dd>
+      </div>
+    </dl>
+
+    <div class="mt-3">
+      <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-ink-faint">
+        <span>
+          预估花费占预算
+          <strong class="font-semibold text-ink-soft">{{ percent }}%</strong>
         </span>
-        <span
-          class="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 font-mono text-[10px] tracking-wider text-cream/55"
-          :title="plan.plan_id"
-        >
-          {{ planCode }}
+        <span class="inline-flex items-center gap-1">
+          <Info class="h-3.5 w-3.5" aria-hidden="true" />
+          仅统计餐饮、市内交通与门票
         </span>
       </div>
+      <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100">
+        <div
+          class="h-full rounded-full transition-[width] duration-500 ease-out"
+          :class="isOverBudget ? 'bg-danger-500' : 'bg-brand-500'"
+          :style="{ width: barWidth }"
+        ></div>
+      </div>
+    </div>
 
-      <h2 id="plan-overview-heading" class="mt-4 font-serif text-2xl font-bold tracking-tight sm:text-[28px]">
-        {{ plan.city }} · {{ plan.days }} 天学生穷游
-      </h2>
-      <p class="mt-2.5 max-w-3xl text-sm leading-relaxed text-cream/75">
-        {{ summaryParts.body }}
+    <div class="mt-4 flex items-start gap-2.5 rounded-xl bg-brand-50/70 px-3.5 py-3">
+      <Lightbulb class="mt-0.5 h-4 w-4 shrink-0 text-brand-600" aria-hidden="true" />
+      <p class="min-w-0 text-sm leading-relaxed text-ink-soft">
+        <span class="font-semibold text-ink">省钱提示：</span>{{ savingTip }}
       </p>
+    </div>
 
-      <dl class="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div class="rounded-2xl border border-white/10 bg-white/[0.07] px-4 py-3.5">
-          <dt class="flex items-center gap-1.5 text-xs text-cream/60">
-            <MapPin class="h-3.5 w-3.5" aria-hidden="true" />
-            目的地
-          </dt>
-          <dd class="mt-1.5 text-xl font-bold tracking-tight sm:text-2xl">{{ plan.city }}</dd>
-        </div>
-        <div class="rounded-2xl border border-white/10 bg-white/[0.07] px-4 py-3.5">
-          <dt class="flex items-center gap-1.5 text-xs text-cream/60">
-            <CalendarDays class="h-3.5 w-3.5" aria-hidden="true" />
-            行程天数
-          </dt>
-          <dd class="mt-1.5 text-xl font-bold tracking-tight sm:text-2xl">
-            {{ plan.days }} <span class="text-sm font-medium text-cream/65">天</span>
-          </dd>
-        </div>
-        <div class="rounded-2xl border border-white/10 bg-white/[0.07] px-4 py-3.5">
-          <dt class="flex items-center gap-1.5 text-xs text-cream/60">
-            <Wallet class="h-3.5 w-3.5" aria-hidden="true" />
-            总预算
-          </dt>
-          <dd class="mt-1.5 text-xl font-bold tabular-nums tracking-tight sm:text-2xl">
-            <span class="text-sm font-medium text-cream/65">¥</span>{{ money(plan.budget) }}
-          </dd>
-        </div>
-        <div class="rounded-2xl border border-sun-300/25 bg-sun-300/[0.12] px-4 py-3.5">
-          <dt class="flex items-center gap-1.5 text-xs text-sun-100/80">
-            <Sparkles class="h-3.5 w-3.5" aria-hidden="true" />
-            预估花费
-          </dt>
-          <dd class="mt-1.5 text-xl font-bold tabular-nums tracking-tight text-sun-200 sm:text-2xl">
-            <span class="text-sm font-medium text-sun-200/75">¥</span>{{ money(plan.total_estimated_cost) }}
-          </dd>
-        </div>
-      </dl>
-
-      <div class="mt-5">
-        <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 text-xs text-cream/70">
-          <span>
-            行程内花费占预算
-            <strong class="font-semibold text-cream">{{ percent }}%</strong>
-          </span>
-          <span class="inline-flex items-center gap-1 text-[11px] text-cream/50">
-            <Info class="h-3.5 w-3.5" aria-hidden="true" />
-            仅统计餐饮、市内交通与门票
-          </span>
-        </div>
-        <div class="mt-2.5 h-2 overflow-hidden rounded-full bg-white/10">
-          <div
-            class="h-full rounded-full transition-[width] duration-700 ease-out"
-            :class="isOverBudget ? 'bg-coral-400' : 'bg-sun-300'"
-            :style="{ width: barWidth }"
-          ></div>
-        </div>
-      </div>
-
-      <div class="mt-5 flex flex-col gap-3 rounded-2xl border border-white/10 bg-white/[0.07] p-4 sm:flex-row sm:items-start sm:gap-3.5">
-        <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sun-300 text-forest-900">
-          <Lightbulb class="h-5 w-5" aria-hidden="true" />
-        </span>
-        <div class="min-w-0">
-          <p class="text-sm font-semibold text-sun-200">省钱提示</p>
-          <p class="mt-1 text-sm leading-relaxed text-cream/80">{{ savingTip }}</p>
-        </div>
-      </div>
-
-      <div class="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-[11px] text-cream/50">
-        <span class="inline-flex items-center gap-1.5">
-          <FileText class="h-3.5 w-3.5" aria-hidden="true" />
-          来源：{{ sourceLabel }} · 知识库 RAG 引用
-        </span>
-        <span class="inline-flex items-center gap-1.5">
-          <Clock class="h-3.5 w-3.5" aria-hidden="true" />
-          更新于 {{ updatedLabel }}
-        </span>
-      </div>
+    <div class="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px] text-ink-faint">
+      <span>来源：{{ plan.sources.join('、') }}</span>
+      <span>更新于 {{ updatedLabel }}</span>
     </div>
   </section>
 </template>

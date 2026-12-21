@@ -277,7 +277,7 @@ def test_missing_llm_key_returns_401_while_health_ok(client: TestClient, monkeyp
 
     health = client.get("/api/health")
     assert health.status_code == 200
-    assert health.json() == {"status": "ok"}
+    assert health.json()["status"] == "ok"
 
     plan = client.post("/api/v1/plan", json={"city": "合肥", "days": 2, "budget": 500})
     assert plan.status_code == 401
@@ -307,7 +307,10 @@ def test_unknown_city_returns_friendly_supported_list(client: TestClient) -> Non
 
 
 def test_cities_and_health_endpoints(client: TestClient) -> None:
-    assert client.get("/api/health").json() == {"status": "ok"}
+    health = client.get("/api/health")
+    assert health.status_code == 200
+    assert health.json()["status"] == "ok"
+    assert health.json()["db"] == "ok"
     response = client.get("/api/v1/cities")
     assert response.status_code == 200
     cities = response.json()["cities"]

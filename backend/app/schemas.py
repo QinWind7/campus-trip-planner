@@ -15,7 +15,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 PeriodName = Literal["上午", "下午", "晚上"]
-IntentName = Literal["generate_plan", "query_guide", "revise_plan"]
+IntentName = Literal["generate_plan", "query_guide", "revise_plan", "blocked"]
 
 
 class TraceSnippet(BaseModel):
@@ -169,6 +169,7 @@ class AgentChatRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     message: str = Field(min_length=1, max_length=500, description="用户自然语言消息")
+    session_id: str | None = Field(default=None, max_length=64, description="可选：会话标识，用于 chat_logs 归组")
     city: str | None = Field(default=None, max_length=20, description="可选：显式指定城市")
     days: int | None = Field(default=None, ge=1, le=7, description="可选：显式指定天数")
     budget: float | None = Field(default=None, gt=0, le=1_000_000, description="可选：显式指定预算")
@@ -201,14 +202,44 @@ class AgentChatRequest(BaseModel):
 
 
 class AgentChatResponse(BaseModel):
-    """统一 Agent 入口响应：自动识别场景 1 / 2 / 3。"""
+    """统一 Agent 入口响应：自动识别场景 1 / 2 / 3；命中注入检测时 blocked=true。"""
 
     intent: IntentName
     reply: str = Field(min_length=1)
+    blocked: bool = Field(default=False, description="是否被安全检测拦截")
     plan: TripPlan | None = None
     guide: GuideResponse | None = None
     sources: list[str] = Field(default_factory=list)
     agent_trace: list[AgentTraceStep] = Field(default_factory=list)
+
+
+# --------------------------------------------------------------------------
+# 历史行程（MySQL 持久化）
+# --------------------------------------------------------------------------
+
+
+class TripSummary(BaseModel):
+    """历史行程列表项：只含抽屉列表需要的摘要字段。"""
+
+    plan_id: str
+    city: str
+    days: int
+    budget: float
+    preference: str = "学生穷游"
+    total_estimated_cost: float
+    summary: str
+    sources: list[str] = Field(default_factory=list)
+    created_at: datetime
+    updated_at: datetime
+
+
+class TripListResponse(BaseModel):
+    trips: list[TripSummary] = Field(default_factory=list)
+
+
+class TripDeleteResponse(BaseModel):
+    deleted: bool
+    plan_id: str
 
 
 class CityItem(BaseModel):

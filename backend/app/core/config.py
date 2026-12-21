@@ -22,6 +22,8 @@ BACKEND_DIR = PROJECT_ROOT / "backend"
 ENV_PATH = BACKEND_DIR / ".env"
 CITY_DATA_DIR = PROJECT_ROOT / "data" / "cities"
 DEFAULT_CHROMA_DIR = BACKEND_DIR / ".chroma"
+DEFAULT_LOG_DIR = BACKEND_DIR / "logs"
+DEFAULT_LOG_FILE = DEFAULT_LOG_DIR / "app.log"
 
 DEFAULT_CORS_ORIGINS = (
     "http://localhost:5173",
@@ -124,11 +126,13 @@ def _read_optional_bool(name: str) -> bool | None:
 @dataclass(frozen=True)
 class Settings:
     app_name: str = "大学生穷游旅行规划助手 API"
-    app_version: str = "0.2.0"
+    app_version: str = "0.3.0"
     api_prefix: str = "/api"
     project_root: Path = PROJECT_ROOT
     city_data_dir: Path = CITY_DATA_DIR
     chroma_dir: Path = DEFAULT_CHROMA_DIR
+    log_dir: Path = DEFAULT_LOG_DIR
+    log_file: Path = DEFAULT_LOG_FILE
     cors_origins: tuple[str, ...] = DEFAULT_CORS_ORIGINS
     llm_api_key: str = ""
     llm_base_url: str = "https://api.openai.com/v1"
@@ -140,6 +144,9 @@ class Settings:
     embedding_model: str = "text-embedding-v4"
     embedding_timeout: float = 30.0
     rag_top_k: int = 4
+    mysql_url: str = ""
+    app_api_key: str = ""
+    rate_limit_per_minute: int = 30
 
 
 def get_settings() -> Settings:
@@ -149,13 +156,16 @@ def get_settings() -> Settings:
     chroma_env = _read_env("CHROMA_DIR", "")
     chroma_dir = Path(chroma_env).expanduser() if chroma_env else DEFAULT_CHROMA_DIR
     rag_top_k = int(_read_float("RAG_TOP_K", 4))
+    rate_limit = int(_read_float("RATE_LIMIT_PER_MINUTE", 30))
     return Settings(
         app_name="大学生穷游旅行规划助手 API",
-        app_version="0.2.0",
+        app_version="0.3.0",
         api_prefix="/api",
         project_root=PROJECT_ROOT,
         city_data_dir=CITY_DATA_DIR,
         chroma_dir=chroma_dir,
+        log_dir=DEFAULT_LOG_DIR,
+        log_file=DEFAULT_LOG_FILE,
         cors_origins=_read_cors_origins(),
         llm_api_key=_read_env("LLM_API_KEY", ""),
         llm_base_url=llm_base_url,
@@ -167,4 +177,8 @@ def get_settings() -> Settings:
         embedding_model=_read_env("EMBEDDING_MODEL", "text-embedding-v4"),
         embedding_timeout=_read_float("EMBEDDING_TIMEOUT", 30.0),
         rag_top_k=max(1, min(rag_top_k, 10)),
+        mysql_url=_read_env("MYSQL_URL", ""),
+        # 安全约定：APP_API_KEY 只从环境变量读取；留空表示不启用 X-API-Key 校验
+        app_api_key=_read_env("APP_API_KEY", ""),
+        rate_limit_per_minute=max(1, min(rate_limit, 100_000)),
     )

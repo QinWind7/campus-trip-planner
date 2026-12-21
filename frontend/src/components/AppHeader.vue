@@ -1,43 +1,39 @@
 <script setup lang="ts">
-import { Compass } from '@lucide/vue'
+import { Compass, History } from '@lucide/vue'
+
+defineProps<{
+  historyCount: number
+}>()
+
+const emit = defineEmits<{
+  (event: 'open-history'): void
+}>()
 </script>
 
 <template>
-  <header class="sticky top-0 z-40 border-b border-forest-100/80 bg-paper/85 backdrop-blur-xl">
-    <div class="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
-      <a
-        href="#top"
-        class="group flex min-w-0 items-center gap-2.5 rounded-xl focus-visible:outline-none"
-        aria-label="回到页面顶部"
-      >
-        <span
-          class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-forest-800 text-sun-300 shadow-sm transition duration-300 group-hover:-rotate-6"
-        >
-          <Compass class="h-5 w-5" aria-hidden="true" />
+  <header class="sticky top-0 z-30 border-b border-line bg-white/90 backdrop-blur">
+    <div class="mx-auto flex h-14 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
+      <a href="#top" class="flex min-w-0 items-center gap-2.5" aria-label="大学生穷游旅行规划助手">
+        <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-600 text-white">
+          <Compass class="h-[18px] w-[18px]" aria-hidden="true" />
         </span>
-        <span class="min-w-0">
-          <span class="block truncate text-[13px] font-bold leading-tight text-ink sm:text-[15px]">
-            大学生穷游旅行规划助手
-          </span>
-          <span class="hidden text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-faint sm:block">
-            Campus Budget Travel
-          </span>
-        </span>
+        <span class="truncate text-[15px] font-semibold tracking-tight text-ink">大学生穷游旅行规划助手</span>
       </a>
 
-      <div class="flex shrink-0 items-center gap-2">
+      <button
+        type="button"
+        class="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-1.5 text-[13px] font-medium text-ink-soft transition hover:border-brand-200 hover:bg-brand-50 hover:text-brand-700"
+        @click="emit('open-history')"
+      >
+        <History class="h-4 w-4" aria-hidden="true" />
+        <span>历史行程</span>
         <span
-          class="inline-flex items-center gap-1.5 rounded-full border border-forest-100 bg-white/70 px-2.5 py-1 text-[11px] font-medium text-ink-soft sm:px-3 sm:text-xs"
+          v-if="historyCount > 0"
+          class="rounded-full bg-brand-50 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-brand-700"
         >
-          <span class="h-1.5 w-1.5 rounded-full bg-forest-500" aria-hidden="true"></span>
-          已收录：8 城
+          {{ historyCount }}
         </span>
-        <span
-          class="hidden items-center rounded-full bg-forest-800 px-3 py-1 text-[11px] font-semibold text-cream md:inline-flex"
-        >
-          MVP-1 · RAG + Agent
-        </span>
-      </div>
+      </button>
     </div>
   </header>
 </template>

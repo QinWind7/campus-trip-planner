@@ -76,6 +76,15 @@ def _collapse(text: str, limit: int | None = None) -> str:
     return cleaned
 
 
+def _readable_excerpt(text: str) -> str:
+    """把知识库表格片段转成适合前端展示的紧凑文字（去掉 Markdown 竖线与分隔行）。"""
+    cleaned = re.sub(r"\|\s*:?-{2,}:?\s*(?=\|)", " ", text or "")
+    cleaned = cleaned.replace("|", " · ")
+    cleaned = re.sub(r"(?:·\s*){2,}", "· ", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned)
+    return cleaned.strip(" ·")
+
+
 def _fmt_money(value: float) -> str:
     number = float(value)
     if abs(number - round(number)) < 1e-6:
@@ -118,7 +127,7 @@ def _snippet_from_hit(hit: dict[str, Any]) -> TraceSnippet | None:
         source_doc=source_doc,
         section=section,
         score=round(score, 4),
-        excerpt=_collapse(content, 140),
+        excerpt=_collapse(_readable_excerpt(content), 140),
     )
 
 
@@ -668,7 +677,7 @@ class AgentPlanner:
                     source_doc=source_doc,
                     section=section,
                     score=round(score, 4),
-                    excerpt=_collapse(content, 160),
+                    excerpt=_collapse(_readable_excerpt(content), 160),
                 )
             )
         trace.add(

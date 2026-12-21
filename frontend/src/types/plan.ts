@@ -1,6 +1,6 @@
 export type PeriodName = '上午' | '下午' | '晚上'
 
-export type IntentName = 'generate_plan' | 'query_guide' | 'revise_plan'
+export type IntentName = 'generate_plan' | 'query_guide' | 'revise_plan' | 'blocked'
 
 /** Agent 调用轨迹里的一条知识库检索片段摘要 */
 export interface TraceSnippet {
@@ -107,6 +107,7 @@ export interface GuideResponse {
 
 export interface AgentChatRequest {
   message: string
+  session_id?: string
   city?: string
   days?: number
   budget?: number
@@ -117,6 +118,7 @@ export interface AgentChatRequest {
 export interface AgentChatResponse {
   intent: IntentName
   reply: string
+  blocked?: boolean
   plan?: TripPlan | null
   guide?: GuideResponse | null
   sources: string[]
@@ -133,4 +135,28 @@ export interface CityItem {
 
 export interface CityListResponse {
   cities: CityItem[]
+}
+
+/* ------------------------------ 历史行程（MySQL 持久化） ------------------------------ */
+
+export interface TripSummary {
+  plan_id: string
+  city: string
+  days: number
+  budget: number
+  preference: string
+  total_estimated_cost: number
+  summary: string
+  sources: string[]
+  created_at: string
+  updated_at: string
+}
+
+export interface TripListResponse {
+  trips: TripSummary[]
+}
+
+export interface TripDeleteResponse {
+  deleted: boolean
+  plan_id: string
 }

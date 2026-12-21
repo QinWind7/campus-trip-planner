@@ -7,18 +7,24 @@ import type {
   GuideQueryRequest,
   GuideResponse,
   PlanRequest,
+  TripDeleteResponse,
+  TripListResponse,
   TripPlan,
 } from '../types/plan'
+
+/** 如后端启用了 APP_API_KEY，可在 frontend/.env.local 配置 VITE_API_KEY（不提交） */
+const apiKey = (import.meta.env.VITE_API_KEY ?? '').trim()
 
 const apiClient = axios.create({
   baseURL: '/api',
   timeout: 30000,
   headers: {
     'Content-Type': 'application/json',
+    ...(apiKey ? { 'X-API-Key': apiKey } : {}),
   },
 })
 
-/** 大模型生成行程 / 速查 / Agent 对话可能耗时较长，单独给足超时时间 */
+/** 大模型生成行程 / 速查 / 迭代可能耗时较长，单独给足超时时间 */
 const LLM_TIMEOUT = 120000
 
 interface ValidationIssue {
@@ -51,10 +57,12 @@ export function getApiErrorMessage(error: unknown): string {
     const detail = data?.detail
     if (typeof detail === 'string' && detail.trim()) return detail
     if (Array.isArray(detail) && detail.length > 0) return formatValidationIssues(detail)
-    if (status === 401) return '未配置大模型密钥：请在后端 backend/.env 中设置 LLM_API_KEY 后重试。'
-    if (status === 404) return '暂不支持该目的地或内容，请从已收录的 8 个城市中选择。'
-    if (status === 422) return '请求参数有误，请检查目的地、天数和预算。'
+    if (status === 401) return '未配置大模型密钥或访问密钥不正确：请检查后端 backend/.env 的 LLM_API_KEY（以及 APP_API_KEY / X-API-Key）。'
+    if (status === 404) return '没有找到对应内容：请从已收录的 8 个城市中选择，或刷新历史行程。'
+    if (status === 422) return '请求参数有误，请检查目的地、天数、预算与输入内容。'
+    if (status === 429) return '请求过于频繁，请稍等一分钟后再试。'
     if (status === 502) return '大模型服务暂时不可用，请稍后重试。'
+    if (status === 503) return '数据库暂时不可用，请检查 MySQL 服务与后端 MYSQL_URL 配置。'
     if (status >= 500) return '行程服务暂时开小差了，请稍后重试。'
     return `请求失败（HTTP ${status}），请稍后重试。`
   }
@@ -64,7 +72,7 @@ export function getApiErrorMessage(error: unknown): string {
   return '请求出现未知错误，请稍后重试。'
 }
 
-/** 场景 1 / 场景 3：生成新行程，或携带 current_plan + instruction 迭代已有行程。 */
+/** 场景 1 / 场景 3：生成新行程，或携带 current_plan + instruction 迭代已有行程（后端自动保存到 trips）。 */
 export async function generateTripPlan(payload: PlanRequest): Promise<TripPlan> {
   const { data } = await apiClient.post<TripPlan>('/v1/plan', payload, { timeout: LLM_TIMEOUT })
   return data
@@ -76,7 +84,7 @@ export async function queryGuide(payload: GuideQueryRequest): Promise<GuideRespo
   return data
 }
 
-/** 统一 Agent 入口：自动识别生成 / 速查 / 迭代。 */
+/** 统一 Agent 入口：自动识别生成 / 速查 / 迭代；命中注入检测时 blocked=true。 */
 export async function agentChat(payload: AgentChatRequest): Promise<AgentChatResponse> {
   const { data } = await apiClient.post<AgentChatResponse>('/v1/agent/chat', payload, { timeout: LLM_TIMEOUT })
   return data
@@ -88,7 +96,27 @@ export async function fetchCities(): Promise<CityListResponse> {
   return data
 }
 
-export async function fetchHealth(): Promise<{ status: string }> {
-  const { data } = await apiClient.get<{ status: string }>('/health')
+export async function fetchHealth(): Promise<{ status: string; db?: string; version?: string }> {
+  const { data } = await apiClient.get<{ status: string; db?: string; version?: string }>('/health')
+  return data
+}
+
+/* ------------------------------ 历史行程 ------------------------------ */
+
+/** 历史行程列表（按更新时间倒序）。 */
+export async function fetchTrips(): Promise<TripListResponse> {
+  const { data } = await apiClient.get<TripListResponse>('/v1/trips')
+  return data
+}
+
+/** 单条历史行程详情（完整 TripPlan）。 */
+export async function fetchTrip(planId: string): Promise<TripPlan> {
+  const { data } = await apiClient.get<TripPlan>(`/v1/trips/${encodeURIComponent(planId)}`)
+  return data
+}
+
+/** 删除历史行程。 */
+export async function deleteTrip(planId: string): Promise<TripDeleteResponse> {
+  const { data } = await apiClient.delete<TripDeleteResponse>(`/v1/trips/${encodeURIComponent(planId)}`)
   return data
 }

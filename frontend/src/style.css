@@ -12,23 +12,18 @@
   }
 
   body {
-    @apply min-h-screen bg-paper font-sans text-ink antialiased;
-    background-image:
-      radial-gradient(circle at 10% 0%, rgba(255, 210, 90, 0.16), transparent 30rem),
-      radial-gradient(circle at 90% 6%, rgba(112, 160, 126, 0.18), transparent 28rem),
-      radial-gradient(rgba(47, 83, 61, 0.11) 0.7px, transparent 0.7px);
-    background-size: auto, auto, 18px 18px;
-    background-attachment: fixed;
+    @apply min-h-screen bg-canvas font-sans text-ink antialiased;
   }
 
   ::selection {
-    background: #ffd25a;
-    color: #21382b;
+    background: #bfdbfe;
+    color: #0f172a;
   }
 
   button,
   a,
   input,
+  select,
   textarea {
     -webkit-tap-highlight-color: transparent;
   }
@@ -39,22 +34,22 @@
   }
 
   :focus-visible {
-    outline: 2px solid #3b684b;
+    outline: 2px solid #2563eb;
     outline-offset: 2px;
   }
 }
 
 @layer components {
-  .surface-card {
-    @apply rounded-[28px] border border-forest-100 bg-cream shadow-card;
+  .card {
+    @apply rounded-2xl border border-line bg-white shadow-card;
   }
 
   .field-label {
-    @apply mb-2 flex items-center gap-1.5 text-sm font-semibold text-ink;
+    @apply mb-1.5 flex items-center gap-1.5 text-[13px] font-medium text-ink-soft;
   }
 
   .field-input {
-    @apply w-full rounded-2xl border border-forest-100 bg-white px-3.5 py-3 text-[15px] text-ink transition duration-200 placeholder:text-ink-faint/80 focus:border-forest-400 focus:outline-none focus:ring-4 focus:ring-forest-100 disabled:cursor-not-allowed disabled:bg-forest-50/50 disabled:text-ink-faint;
+    @apply w-full rounded-xl border border-line bg-white px-3.5 py-2.5 text-sm text-ink transition placeholder:text-ink-faint focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-100 disabled:cursor-not-allowed disabled:bg-canvas disabled:text-ink-faint;
   }
 
   .field-input:focus-visible {
@@ -62,15 +57,31 @@
   }
 
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-2xl bg-forest-700 px-5 py-3.5 text-sm font-semibold text-cream transition duration-200 hover:bg-forest-800 active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-forest-300 disabled:text-cream disabled:shadow-none;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition duration-150 hover:bg-brand-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-brand-300;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-medium text-ink-soft transition hover:border-slate-300 hover:bg-canvas hover:text-ink disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-ink-soft transition hover:bg-canvas hover:text-ink disabled:cursor-not-allowed disabled:opacity-40;
   }
 
   .chip {
-    @apply inline-flex items-center gap-1.5 rounded-full border border-forest-100 bg-white/80 px-3 py-1.5 text-xs font-medium text-ink-soft;
+    @apply inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 text-xs font-medium text-ink-soft transition hover:border-brand-200 hover:bg-brand-50 hover:text-brand-700 disabled:cursor-not-allowed disabled:opacity-50;
   }
 
-  .eyebrow {
-    @apply text-[11px] font-bold uppercase tracking-[0.22em];
+  .pill {
+    @apply inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold;
+  }
+
+  .tab-btn {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-medium text-ink-soft transition hover:text-ink;
+  }
+
+  .tab-btn-active {
+    @apply bg-white text-brand-700 shadow-sm;
   }
 }
 
@@ -86,77 +97,25 @@
   appearance: textfield;
 }
 
-/* 总览卡片的点阵纹理 */
-.overview-pattern::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background-image: radial-gradient(rgba(255, 252, 245, 0.16) 1px, transparent 1px);
-  background-size: 20px 20px;
-  -webkit-mask-image: linear-gradient(135deg, rgba(0, 0, 0, 0.95), transparent 62%);
-  mask-image: linear-gradient(135deg, rgba(0, 0, 0, 0.95), transparent 62%);
+/* 抽屉过渡 */
+.drawer-enter-active,
+.drawer-leave-active {
+  transition: opacity 0.2s ease;
 }
 
-/* 骨架屏微光 */
-.skeleton {
-  position: relative;
-  overflow: hidden;
-  border-radius: 9999px;
-  background-color: rgba(47, 83, 61, 0.1);
+.drawer-enter-active aside,
+.drawer-leave-active aside {
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.skeleton::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  transform: translateX(-100%);
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.6), transparent);
-  animation: skeleton-shimmer 1.4s infinite;
-}
-
-.skeleton-on-dark {
-  background-color: rgba(255, 252, 245, 0.14);
-}
-
-.skeleton-on-dark::after {
-  background: linear-gradient(90deg, transparent, rgba(255, 252, 245, 0.18), transparent);
-}
-
-.skeleton-rounded {
-  border-radius: 16px;
-}
-
-@keyframes skeleton-shimmer {
-  100% {
-    transform: translateX(100%);
-  }
-}
-
-/* 侧栏只在桌面端且视口足够高时吸顶，避免矮屏笔记本上底部内容被裁掉 */
-@media (min-width: 1024px) and (min-height: 840px) {
-  .sidebar-sticky {
-    position: sticky;
-    top: 6rem;
-  }
-}
-
-/* 结果区切换动画 */
-.swap-enter-active,
-.swap-leave-active {
-  transition:
-    opacity 0.25s ease,
-    transform 0.25s ease;
-}
-
-.swap-enter-from {
+.drawer-enter-from,
+.drawer-leave-to {
   opacity: 0;
-  transform: translateY(10px);
 }
 
-.swap-leave-to {
-  opacity: 0;
-  transform: translateY(-4px);
+.drawer-enter-from aside,
+.drawer-leave-to aside {
+  transform: translateX(24px);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -46,3 +46,15 @@ class LLMOutputError(RuntimeError):
 
 class EmbeddingError(RuntimeError):
     """向量化服务调用失败，调用方应自动降级到本地混合检索。"""
+
+
+class DatabaseUnavailableError(RuntimeError):
+    """MySQL 未配置、连接失败或读写异常（接口层映射为 503，不让服务崩溃）。"""
+
+
+class InjectionBlockedError(ValueError):
+    """检测到疑似提示词注入或越权指令。"""
+
+    def __init__(self, rule: str) -> None:
+        self.rule = rule
+        super().__init__(f"检测到疑似提示词注入（命中规则「{rule}」），已拒绝处理。")
