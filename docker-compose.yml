@@ -1,0 +1,110 @@
+# ===== 大学生穷游旅行规划助手 · Docker Compose 一键启动 =====
+# 对外只暴露 8080 端口（frontend: 8080 -> 容器内 80）；db 与 backend 均不对宿主机开放端口。
+# 使用前：cp .env.example .env，并填写 LLM_API_KEY、MYSQL_ROOT_PASSWORD、MYSQL_PASSWORD 等（.env 不提交）。
+# 启动：docker compose up -d --build    访问：http://127.0.0.1:8080
+
+name: campus-trip-planner
+
+services:
+  # ---------------- MySQL 8（仅内部网络，3306 不对宿主机暴露） ----------------
+  db:
+    image: mysql:8
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-time-zone=+08:00
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请先在根目录 .env 中设置 MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-campus_trip}
+      MYSQL_USER: ${MYSQL_USER:-campus}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?请先在根目录 .env 中设置 MYSQL_PASSWORD}
+      TZ: Asia/Shanghai
+    volumes:
+      # 命名卷持久化数据库文件，容器重建后数据仍在
+      - mysql_data:/var/lib/mysql
+      # 首次初始化时自动建库/建表（脚本仅含占位符，不含真实密码）
+      - ./backend/sql/init.sql:/docker-entrypoint-initdb.d/10-init.sql:ro
+    # 仅容器网络内可访问 3306（不写 ports，宿主机 3306 不受影响）
+    expose:
+      - "3306"
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    networks:
+      - ctp-net
+
+  # ---------------- 后端 FastAPI（仅内部 8000，由 frontend 的 Nginx 反代） ----------------
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      args:
+        # 国内服务器可用镜像源加速 pip 安装；海外服务器可改为 https://pypi.org/simple
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://mirrors.cloud.tencent.com/pypi/simple}
+    image: campus-trip-backend:mvp3
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # 容器内通过服务名 db 访问 MySQL；账号密码取自根目录 .env（不写入镜像）
+      MYSQL_URL: mysql+pymysql://${MYSQL_USER:-campus}:${MYSQL_PASSWORD}@db:3306/${MYSQL_DATABASE:-campus_trip}?charset=utf8mb4
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://dashscope.aliyuncs.com/compatible-mode/v1}
+      LLM_MODEL: ${LLM_MODEL:-qwen3.7-max}
+      LLM_ENABLE_THINKING: ${LLM_ENABLE_THINKING:-false}
+      EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+      EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-https://dashscope.aliyuncs.com/compatible-mode/v1}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-v4}
+      APP_API_KEY: ${APP_API_KEY:-}
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-30}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080}
+      CHROMA_DIR: /app/backend/.chroma
+      TZ: Asia/Shanghai
+    # 仅容器内网络暴露 8000，不对宿主机发布
+    expose:
+      - "8000"
+    volumes:
+      # 日志与向量库缓存使用命名卷，避免容器重建丢失日志
+      - backend_logs:/app/backend/logs
+      - chroma_data:/app/backend/.chroma
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4).status == 200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 25s
+    networks:
+      - ctp-net
+
+  # ---------------- 前端 Nginx（唯一对宿主机暴露的服务：8080:80） ----------------
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        # 可选：APP_API_KEY 启用时传入同一个值（默认空）
+        VITE_API_KEY: ${VITE_API_KEY:-}
+    image: campus-trip-frontend:mvp3
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      # 固定 8080 -> 容器内 80；绝不占用宿主机 80 端口
+      - "8080:80"
+    networks:
+      - ctp-net
+
+volumes:
+  mysql_data:
+  backend_logs:
+  chroma_data:
+
+networks:
+  ctp-net:
+    driver: bridge

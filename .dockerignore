@@ -1,0 +1,41 @@
+# 构建上下文排除项（构建上下文为项目根目录）
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# 工作区 / 编辑器
+.workbuddy
+.idea
+.vscode
+.DS_Store
+Thumbs.db
+
+# Python 缓存 / 虚拟环境 / 本地日志 / 向量库缓存
+**/__pycache__
+**/*.pyc
+**/*.pyo
+**/.pytest_cache
+**/.venv
+**/venv
+backend/logs
+backend/.chroma
+backend/tests
+
+# 前端依赖与产物（镜像内重新 npm ci + build）
+**/node_modules
+frontend/dist
+frontend/dist-ssr
+frontend/.vite
+**/*.tsbuildinfo
+
+# 文档 / 评测 / 部署材料不进入运行镜像
+eval
+docs
+deploy
+README.md
+*.log

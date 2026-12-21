@@ -1,8 +1,10 @@
-"""FastAPI 应用入口（MVP-2：白色简洁界面 + MySQL 持久化 + 安全基础 + 评测脚本）。
+"""FastAPI 应用入口（MVP-3 / v1.0-release：浅色简洁界面 + MySQL 持久化 + 安全基础 + Docker 8080 部署）。
 
 本地启动：
     cd backend
     .venv/Scripts/python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+容器启动：
+    docker compose up -d --build  →  http://127.0.0.1:8080
 """
 
 from __future__ import annotations
@@ -64,7 +66,7 @@ def create_app() -> FastAPI:
         title=settings.app_name,
         version=settings.app_version or __version__,
         description=(
-            "MVP-2：8 个城市静态知识库 + ChromaDB/本地混合检索 RAG + 轻量 Agent；"
+            "MVP-3（v1.0-release）：8 个城市静态知识库 + ChromaDB/本地混合检索 RAG + 轻量 Agent；"
             "支持生成学生穷游行程、景点美食速查、行程局部迭代与统一 Agent 入口；"
             "行程与对话日志持久化到 MySQL（trips / chat_logs）；"
             "支持 X-API-Key 校验（配置 APP_API_KEY 后生效）、提示词注入拦截与按 IP 内存限流。"

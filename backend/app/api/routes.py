@@ -1,4 +1,4 @@
-"""API 路由（MVP-2）：健康检查、三场景、统一 Agent 入口、历史行程与安全基础。
+"""API 路由（MVP-3）：健康检查、三场景、统一 Agent 入口、历史行程与安全基础。
 
 - GET    /api/health            健康检查（含数据库状态；不校验 API Key、不限流）；
 - GET    /api/v1/cities         已收录城市列表；

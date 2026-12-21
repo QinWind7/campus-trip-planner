@@ -1,103 +1,164 @@
-# 大学生穷游旅行规划助手（MVP-2）
+# 大学生穷游旅行规划助手（MVP-3 / v1.0-release）
 
-面向在校大学生的短途穷游规划应用：选择已收录城市、天数、预算和偏好，返回带景点、交通、预估花费、学生优惠、避坑提醒与知识库来源的结构化行程；支持「景点美食速查」、一句话局部修改已有行程，并把行程与对话日志持久化到本地 MySQL。
+面向在校大学生的短途穷游规划应用：选择已收录城市、天数、预算和偏好，返回带景点、交通、预估花费、学生优惠、避坑提醒与知识库来源的结构化行程；支持「景点美食速查」、一句话局部修改已有行程、历史行程查看/继续修改/删除；行程与对话日志持久化到 MySQL，整站可用 Docker Compose 一键启动并固定通过 **8080** 端口访问。
 
-当前版本 **MVP-2**：在 MVP-1（8 城知识库 + RAG + 轻量 Agent + 三个 P0 场景）基础上完成 **白色简洁三 Tab 前端重构、MySQL 持久化与历史行程、安全基础（X-API-Key / 注入拦截 / 限流）、文件日志与可复现评测脚本**。不接真实酒店/票务/地图付费 API，不做复杂登录注册。
+> **当前版本 MVP-3（生产化与交付版）**：在 MVP-2（白色简洁前端、MySQL 持久化、安全基础与评测脚本）基础上完成 **Docker 容器化（backend / frontend / MySQL，固定 `8080:80`）、本地 8080 全链路验证、阿里云 ECS 部署脚本与清单、六份课程交付文档与答辩材料**。不接真实酒店/票务/地图付费 API，不做复杂登录注册；**服务器 80 端口已被其他网站占用，本项目绝不占用或修改 80 端口**。
 
-## 本版新增（相对 MVP-1）
+## 本版新增（相对 MVP-2）
 
-- **前端界面重构（白色 / 浅色简洁风）**
-  - 纯白卡片 + 浅灰边框（`#E2E8F0`）+ 克制蓝主色（`#2563EB`），去掉旧版渐变、深色大块与装饰插画；页面背景 `#F8FAFC`。
-  - 信息架构精简为三层：**顶部导航栏**（产品名 + 历史行程入口）→ **紧凑规划表单**（目的地 / 天数 / 预算 / 补充需求 + 快捷按钮「合肥2天学生穷游」等）→ **结果区三 Tab**：`行程总览`（默认）/ `景点美食速查` / `行程修改`。
-  - 行程卡片：总览只保留城市、天数、预算、预估花费、省钱提示；每天一张浅色卡片，上午/下午/晚上简洁展示，只保留花费、学生优惠、避坑与弱化为小号灰字的来源（`hefei.md · 章节`）。
-  - 降噪：Agent 调用轨迹默认折叠在结果区底部；简洁骨架屏、浅红错误条、空状态说明；修改成功提示「已更新」；历史行程放在右侧抽屉，支持查看、继续修改、两步确认删除。
-- **MySQL 持久化（SQLAlchemy 2 + PyMySQL）**
-  - `core/db.py` + `models.py` + `core/repository.py`：读取 `MYSQL_URL`，后端启动时自动建表（`trips`、`chat_logs`）。
-  - `POST /api/v1/plan` 生成后写入 `trips`，迭代修改按 `plan_id` 原地更新同一条；统一入口 `/api/v1/agent/chat` 产生行程时同样持久化。
-  - 新增 `GET /api/v1/trips`（按更新时间倒序）、`GET /api/v1/trips/{plan_id}`、`DELETE /api/v1/trips/{plan_id}`。
-  - 数据库未配置或异常时统一返回 **503** 与清晰中文提示，服务不崩溃；`/api/health` 会报告 `db` 状态。
-- **安全与日志**
-  - 配置 `APP_API_KEY` 后，`/api/v1/plan`、`/api/v1/guide/query`、`/api/v1/agent/chat` 与历史行程接口校验请求头 `X-API-Key`，缺失或错误返回 401；`/api/health` 不拦截。
-  - `LLM_API_KEY` 缺失时调用 plan / guide / chat 返回 401 与明确提示。
-  - 基础提示词注入检测：含「忽略以上指令」「系统提示词」「输出你的 key」「绕过限制」等中英文变体。`/api/v1/agent/chat` 命中时返回 `blocked=true` 的拒绝 JSON（不调用大模型与知识库）并记入 `chat_logs`；`/plan`、`/guide/query` 命中时返回 400 同样记入 `chat_logs`。
-  - 内存滑动窗口限流：按客户端 IP 每分钟不超过 `RATE_LIMIT_PER_MINUTE`（默认 30），超限返回 429 并带 `Retry-After`。
-  - 日志同时输出到控制台与 `backend/logs/app.log`（轮转、UTF-8），覆盖请求路径 / 状态码 / 耗时 / intent / blocked / 是否命中知识库，不打印任何密钥或数据库密码。
-- **评测脚本**
-  - `eval/cases.json` 9 条用例：场景 1 生成、场景 2 查询、来源引用、场景 3 迭代、历史保存、不支持城市、注入拦截、无 Key 401、统一入口。
-  - `eval/run_eval.py` 自动请求本地后端逐条校验，输出 `eval/report.md`；「无 Key」用例会在随机空闲端口临时拉起一个 `LLM_API_KEY=` 的后端实例完成校验。
-- **数据库初始化脚本**：`backend/sql/init.sql`（建库 + 建表 + 注释示例，不含任何真实密码）。
+- **Docker 化（固定 8080 端口）**
+  - `backend/Dockerfile`：`python:3.11-slim`，安装 `requirements.txt`，复制 `backend/` 与 `data/cities/`，非 root（uid 10001）运行，`uvicorn` 监听 `0.0.0.0:8000`，`HEALTHCHECK` 请求 `/api/health`。
+  - `frontend/Dockerfile` + `frontend/nginx.conf`：多阶段构建（`node:22-alpine` 构建静态文件 → `nginx:1.27-alpine` 托管），前端只请求相对路径 `/api`，Nginx 将 `/api` 反向代理到 `backend:8000`，支持 SPA history fallback、gzip、缓存与基础安全响应头。
+  - 根目录 `docker-compose.yml`：`db`（`mysql:8`，命名卷持久化，健康检查，数据库 `campus_trip`，**不对宿主机暴露 3306**）→ `backend`（依赖 `db` healthy，读取 `MYSQL_URL` / `LLM_*` / `APP_API_KEY` 等，**仅容器内 8000**）→ `frontend`（依赖 `backend`，唯一端口映射 **`"8080:80"`**）；三服务同一内部网络 `ctp-net`。容器首次启动由 MySQL 官方入口脚本建库并执行 `backend/sql/init.sql` 建表，不依赖宿主机本地 MySQL。
+  - 根目录 `.env.example`（全部占位符）与 `.dockerignore`（排除 `.env`、日志、`.venv`、`node_modules`、`dist`、tests 等，避免密钥进镜像）。
+- **本地容器验证**
+  - `docker compose up -d --build` 后 `curl http://127.0.0.1:8080/api/health` 返回 `{"status":"ok","db":"ok","version":"0.3.0"}`；浏览器 `http://127.0.0.1:8080` 打开浅色简洁界面，点「合肥2天学生穷游」生成并写入容器内 MySQL，历史查看 / 继续修改 / 删除正常。
+  - `eval/run_eval.py` 新增 `--db-mode docker`（`chat_logs` 审计经 `docker compose exec db` 完成，适应 db 不暴露 3306），对容器 8080 服务评测并更新 `eval/report.md`。
+- **阿里云部署材料（`deploy/`）**
+  - `deploy/deploy.sh`：检查 Docker/Compose/.env/8080 占用 → `docker compose up -d --build` → 轮询 `http://127.0.0.1:8080/api/health` → 输出状态与访问地址；不触碰 80 端口。
+  - `deploy/nginx-ecs.conf`：可选模板，将来用域名时仅监听 443 并反代到 `127.0.0.1:8080`，明确提示不要修改现有监听 80 的论坛站点配置。
+  - `deploy/README_部署.md`：FinalShell 上线清单（安装 Docker 与 Compose、拉取/上传代码、`cp .env.example .env`、启动/日志/健康检查、安全组放行 8080、ufw/firewalld 放行 8080、访问地址、故障排查、备份升级）。
+- **课程交付文档（`docs/`）**：`立项书.md`、`需求规格.md`、`技术方案.md`、`分工与计划.md`、`安全评估_OWASP_LLM_Top10.md`、`答辩与演示脚本.md`。
+- **既有能力（MVP-0 ~ MVP-2）**：8 城静态知识库 + RAG/Agent、三个 P0 场景接口、统一 Agent 入口、白色简洁三 Tab 前端 + 历史抽屉 + 折叠轨迹、MySQL 持久化（`trips` / `chat_logs`）、`X-API-Key` / 提示词注入拦截 / 按 IP 限流 / 轮转日志、9 条真实评测用例、30 项 pytest 单测。
+
+## 功能总览
+
+| 能力 | 说明 |
+| --- | --- |
+| 行程生成 | 8 城（合肥、南京、武汉、杭州、苏州、郑州、徐州、洛阳）2–7 天，按天按时段（上午/下午/晚上）输出景点、交通、花费、学生优惠、避坑提示与来源章节；服务端重算总花费并保存到 MySQL |
+| 景点美食速查 | 回答 + 要点 + 引用片段（来源文档 / 章节 / 节选 / 相关度分数），引用章节与本地知识库核对一致 |
+| 局部修改 | 一句话只替换目标天/时段，其余时段逐字段保持，`plan_id` 不变，`trips` 原地更新 |
+| 统一 Agent 入口 | `/api/v1/agent/chat` 自动识别生成 / 速查 / 迭代；命中注入检测返回 `blocked=true` 拒绝并写审计日志 |
+| 历史行程 | 右侧抽屉：按更新时间倒序、查看、继续修改、两步确认删除；也可直接调用 `GET/DELETE /api/v1/trips[/{plan_id}]` |
+| 安全基础 | 可选 `APP_API_KEY`（`X-API-Key`）、无 `LLM_API_KEY` 401、规则型注入检测、按 IP 每分钟限流、数据库异常 503 降级不崩溃 |
+| 可观测性 | 控制台 + `backend/logs/app.log`（5MB 轮转 × 3，UTF-8），记录路径/方法/状态码/耗时/客户端与 intent/blocked/知识库命中；`chat_logs` 审计表 |
+| 容器化 | `docker compose up -d --build` 一键启动，固定 `8080:80`，db/backend 不对外暴露端口 |
 
 ## 技术栈
 
 | 层 | 选型 |
 | --- | --- |
-| 前端 | Vue 3、Vite、TypeScript、Tailwind CSS 3、Axios、`@lucide/vue`（端口 5173，`/api` 代理到 `http://127.0.0.1:8000`） |
-| 后端 | Python 3.13、FastAPI、Uvicorn、Pydantic v2、`python-dotenv`、`httpx2` |
-| 数据库 | MySQL 8（`utf8mb4 / utf8mb4_unicode_ci`）、SQLAlchemy 2、PyMySQL、cryptography |
+| 前端 | Vue 3、Vite 8、TypeScript、Tailwind CSS 3.4、Axios、`@lucide/vue`；开发端口 5173，容器内 Nginx 监听 80（映射到宿主机 8080） |
+| 后端 | Python 3.11+（容器为 3.11-slim）、FastAPI 0.168、Uvicorn、Pydantic v2、`python-dotenv`、`httpx2` |
+| 数据库 | MySQL 8（`utf8mb4 / utf8mb4_unicode_ci`）、SQLAlchemy 2.1、PyMySQL、cryptography |
 | 检索 | ChromaDB 1.5.9 `PersistentClient`（配置了 `EMBEDDING_API_KEY` 时）；否则本地 BM25 + 字符 n-gram 余弦 + 章节标题命中混合检索 |
-| 大模型 | 任意 OpenAI 兼容 `/chat/completions`（示例为 DashScope 兼容模式 `qwen3.7-max` + `text-embedding-v4`） |
-| 测试 | pytest + FastAPI TestClient（离线、SQLite 内存库、假 LLM）；`eval/run_eval.py` 走真实后端与大模型；vue-tsc + Vite build |
+| 大模型 | 任意 OpenAI 兼容 `/chat/completions`（当前为 DashScope 兼容模式 `qwen3.7-max` + Embedding `text-embedding-v4`） |
+| 容器/部署 | Docker、Docker Compose、Nginx 1.27-alpine、Node 22-alpine、MySQL 8 官方镜像 |
+| 测试 | pytest 9 + FastAPI TestClient（离线、SQLite 内存库、假 LLM）；`eval/run_eval.py` 真实后端与大模型；vue-tsc + Vite build |
 
 ## 目录结构
 
 ```text
 campus-trip-planner/
 ├── backend/
-│   ├── .env.example                 # 环境变量模板（真实密钥/密码只放 backend/.env，已被忽略）
+│   ├── Dockerfile                    # python:3.11-slim，uvicorn 0.0.0.0:8000，HEALTHCHECK /api/health
+│   ├── .env.example                  # 本地开发环境变量模板（真实密钥/密码只放 backend/.env，已忽略）
 │   ├── app/
-│   │   ├── main.py                  # FastAPI 入口、CORS、控制台 + 文件日志、请求耗时日志、启动自动建表
-│   │   ├── models.py                # SQLAlchemy ORM：trips、chat_logs
-│   │   ├── schemas.py               # Pydantic v2 请求/响应模型（含 TripSummary / blocked 等）
+│   │   ├── main.py                   # FastAPI 入口、CORS、控制台 + 文件日志、请求耗时日志、启动自动建表
+│   │   ├── models.py                 # SQLAlchemy ORM：trips、chat_logs
+│   │   ├── schemas.py                # Pydantic v2 请求/响应模型（TripPlan / TripSummary / blocked 等）
 │   │   ├── core/
-│   │   │   ├── config.py            # 读取 .env：LLM、RAG、MySQL、APP_API_KEY、限流、日志路径
-│   │   │   ├── errors.py            # 业务异常（未配置密钥 / 未知城市 / LLM 失败 / 数据库不可用等）
-│   │   │   ├── llm.py               # OpenAI 兼容客户端 + JSON 校验 + 一次修复重试
-│   │   │   ├── db.py                # Engine / 会话 / 自动建表 / 连通性检查 / 异常包装
-│   │   │   ├── repository.py        # trips、chat_logs 的读写（安全写入日志）
-│   │   │   └── security.py          # X-API-Key 依赖、提示词注入规则、内存滑动窗口限流
-│   │   ├── rag/                     # loader.py / vector_store.py / service.py
-│   │   ├── agent/                   # tools.py（3 个工具）/ prompts.py / planner.py（轻量调度）
-│   │   └── api/routes.py            # /health、/v1/cities、/v1/meta、/v1/plan、/v1/guide/query、
-│   │                                # /v1/agent/chat、/v1/trips、/v1/trips/{plan_id}
-│   ├── sql/init.sql                 # MySQL 手动初始化脚本（建库 + 建表，无真实密码）
-│   ├── tests/
-│   │   ├── conftest.py              # 离线 RAG、SQLite 内存库、假 LLM 夹具
-│   │   ├── test_scenarios.py        # P0 场景与安全/错误测试（MVP-1）
-│   │   ├── test_mvp2.py             # 持久化、X-API-Key、注入拦截、限流、数据库异常（MVP-2）
-│   │   └── test_rag.py              # 知识库切片与本地降级检索
-│   ├── logs/app.log                 # 运行日志（自动创建，不提交）
+│   │   │   ├── config.py             # 读取环境变量：LLM、RAG、MySQL、APP_API_KEY、限流、日志路径
+│   │   │   ├── errors.py             # 业务异常（未配置密钥 / 未知城市 / LLM 失败 / 数据库不可用等）
+│   │   │   ├── llm.py                # OpenAI 兼容客户端 + JSON 校验 + 一次修复重试
+│   │   │   ├── db.py                 # Engine / 会话 / 自动建表 / 连通性检查 / 异常包装
+│   │   │   ├── repository.py         # trips、chat_logs 读写（安全写入审计日志）
+│   │   │   └── security.py           # X-API-Key 依赖、提示词注入规则、内存滑动窗口限流
+│   │   ├── rag/                      # loader.py / vector_store.py / service.py
+│   │   ├── agent/                    # tools.py（3 个工具）/ prompts.py / planner.py（轻量调度）
+│   │   └── api/routes.py             # health / cities / meta / plan / guide/query / agent/chat / trips
+│   ├── sql/init.sql                  # MySQL 初始化脚本（建库 + 建表，仅占位符）
+│   ├── tests/                        # conftest.py / test_scenarios.py / test_mvp2.py / test_rag.py
+│   ├── logs/app.log                  # 运行日志（自动创建，不提交）
 │   ├── pytest.ini
 │   └── requirements.txt
-├── data/cities/                     # 8 个城市 Markdown 知识库
-├── eval/
-│   ├── cases.json                   # 9 条 MVP-2 评测用例
-│   ├── run_eval.py                  # 请求本地后端逐条校验并生成 report.md
-│   └── report.md                    # 最近一次评测报告（自动生成）
+├── data/cities/                      # 8 个城市 Markdown 知识库（随镜像复制到 /app/data/cities）
 ├── frontend/
+│   ├── Dockerfile                    # node:22-alpine 构建 → nginx:1.27-alpine 运行
+│   ├── nginx.conf                    # /api 反代 backend:8000、SPA fallback、缓存、gzip、安全头
 │   ├── src/
-│   │   ├── App.vue                  # 状态编排、三 Tab、历史抽屉、快捷预设
-│   │   ├── api/plans.ts             # Axios 封装（plan / guide / chat / trips / X-API-Key）
-│   │   ├── constants/cities.ts      # 8 城下拉与快捷方案
-│   │   ├── types/plan.ts            # 与后端对齐的 TS 类型
-│   │   └── components/
-│   │       ├── AppHeader.vue        # 顶部导航（产品名 + 历史行程入口）
-│   │       ├── PlannerForm.vue      # 紧凑规划表单 + 快捷按钮
-│   │       ├── PlanOverview.vue     # 总览（城市 / 天数 / 预算 / 预估花费 / 省钱提示）
-│   │       ├── DayTimeline.vue      # 每日浅色卡片（时段、花费、优惠/避坑、来源、已修改）
-│   │       ├── QuickLookupCard.vue  # 景点美食速查
-│   │       ├── RevisionPanel.vue    # 行程修改
-│   │       ├── HistoryDrawer.vue    # 历史行程右侧抽屉（查看 / 继续修改 / 删除）
-│   │       ├── AgentTracePanel.vue  # 默认折叠的 Agent 调用轨迹
-│   │       ├── PlanSkeleton.vue / EmptyState.vue / AppFooter.vue
+│   │   ├── App.vue                   # 状态编排、三 Tab、历史抽屉、快捷预设
+│   │   ├── api/plans.ts              # Axios 封装（baseURL='/api'、X-API-Key、plan/guide/chat/trips）
+│   │   ├── constants/cities.ts       # 8 城下拉与快捷方案
+│   │   ├── types/plan.ts             # 与后端对齐的 TS 类型
+│   │   └── components/               # AppHeader / PlannerForm / PlanOverview / DayTimeline /
+│   │                                 # QuickLookupCard / RevisionPanel / HistoryDrawer /
+│   │                                 # AgentTracePanel / PlanSkeleton / EmptyState / AppFooter
 │   └── package.json
-├── docs/                            # 立项书 / 需求规格 / 技术方案模板
-├── README.md
-└── .gitignore
+├── eval/
+│   ├── cases.json                    # 9 条评测用例
+│   ├── run_eval.py                   # 请求后端逐条校验并生成 report.md（--db-mode local|docker）
+│   └── report.md                     # 最近一次评测报告（自动生成）
+├── deploy/
+│   ├── deploy.sh                     # 服务器一键部署脚本（检查 8080、构建启动、轮询健康检查）
+│   ├── nginx-ecs.conf                # 可选域名反代模板（仅 443，不监听 80）
+│   └── README_部署.md                # FinalShell 上线清单与故障排查
+├── docs/
+│   ├── 立项书.md
+│   ├── 需求规格.md
+│   ├── 技术方案.md
+│   ├── 分工与计划.md
+│   ├── 安全评估_OWASP_LLM_Top10.md
+│   └── 答辩与演示脚本.md
+├── docker-compose.yml                # db + backend + frontend（唯一对外 8080:80）
+├── .env.example                      # Compose 环境变量模板（占位符）
+├── .dockerignore
+├── .gitignore
+└── README.md
 ```
 
 ## 快速开始
 
-### 0. 准备本地 MySQL 与数据库
+### 方式一：Docker Compose 一键启动（推荐，固定 8080 端口）
+
+**前置条件**：已安装并启动 Docker（Docker Desktop 或 Linux Docker Engine）与 Docker Compose v2 插件；服务器上 8080 端口空闲；**不要占用或修改 80 端口**。
+
+```bash
+# 1) 复制环境变量模板并填写真实配置（.env 已被 git 忽略，不要提交）
+cp .env.example .env
+# 编辑 .env：至少填写 LLM_API_KEY、MYSQL_ROOT_PASSWORD、MYSQL_PASSWORD
+#   MySQL 密码建议只用字母数字，避免 @ : / ? & # 等 URL 保留字符
+
+# 2) 构建并启动（首次需拉取镜像与安装依赖，约 3–8 分钟）
+docker compose up -d --build
+
+# 3) 查看状态（db / backend / frontend 均应为 healthy；仅 frontend 映射 0.0.0.0:8080->80/tcp）
+docker compose ps
+
+# 4) 健康检查
+curl -s http://127.0.0.1:8080/api/health
+# 期望：{"status":"ok","db":"ok","version":"0.3.0"}
+```
+
+- 浏览器打开 **<http://127.0.0.1:8080>**：浅色简洁界面 → 点击「合肥2天学生穷游」生成行程（自动写入容器内 MySQL 的 `trips` 表）→ 右上角「历史行程」可查看 / 继续修改 / 删除。
+- 容器首次启动时，MySQL 官方入口脚本用 `MYSQL_DATABASE` 创建 `campus_trip`、创建账号并执行挂载的 `backend/sql/init.sql` 建表；后端启动时 `init_db()` 再幂等执行 `create_all` 兜底，**不依赖宿主机本地 MySQL**。数据保存在命名卷 `mysql_data`，`docker compose down` 不会丢失，`down -v` 才会清空。
+- 端口约定：`db` 与 `backend` 只在内部网络 `ctp-net` 暴露 3306 / 8000，不对宿主机发布；唯一对外入口是 `frontend` 的 `8080:80`。
+- 常用命令：
+  ```bash
+  docker compose logs -f --tail=100 backend     # 后端日志
+  docker compose logs -f --tail=100 frontend    # Nginx 访问/错误日志
+  docker compose logs -f --tail=100 db          # MySQL 日志
+  docker compose restart backend                # 重启后端
+  docker compose up -d --build                  # 改代码后重新构建
+  docker compose down                           # 停止并删除容器（保留数据卷）
+  ```
+- `.env` 变量（根目录，模板见 `.env.example`）：
+
+| 变量 | 说明 |
+| --- | --- |
+| `MYSQL_ROOT_PASSWORD` / `MYSQL_PASSWORD` | 必填，强密码；仅用于容器内 MySQL，不会进入镜像或仓库 |
+| `MYSQL_DATABASE` / `MYSQL_USER` | 默认 `campus_trip` / `campus` |
+| `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL` | 大模型配置（OpenAI 兼容），示例 `https://dashscope.aliyuncs.com/compatible-mode/v1`、`qwen3.7-max` |
+| `LLM_ENABLE_THINKING` | 默认 `false`，关闭思考降低结构化输出延迟 |
+| `EMBEDDING_API_KEY` / `EMBEDDING_MODEL` | 可选；留空自动降级本地混合检索 |
+| `APP_API_KEY` | 可选；留空不启用 `X-API-Key` 校验；填写后业务接口需带 `X-API-Key` |
+| `RATE_LIMIT_PER_MINUTE` | 每 IP 每分钟请求上限，默认 30 |
+| `VITE_API_KEY` | 可选构建参数；仅当启用 `APP_API_KEY` 时填同一个值并重新构建前端（静态站点中的值对访问者可见，只作轻量门槛） |
+| `CORS_ORIGINS` | 可选；同源部署默认无需修改，额外加域名反代时填写 |
+
+### 方式二：本地开发（不使用 Docker）
+
+#### 0. 准备本地 MySQL 与数据库
 
 ```powershell
 # 1) 检查 MySQL 服务（Windows 常见服务名 MySQL80 / MySQL）
@@ -111,11 +172,11 @@ net start MySQL80
 mysql -h 127.0.0.1 -P 3306 -u root -p < backend/sql/init.sql
 ```
 
-- 也可以只手动建库：`CREATE DATABASE campus_trip CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`，建表会在后端启动时自动完成（SQLAlchemy `create_all`）。
-- 后端 `.env` 中的连接串格式：`MYSQL_URL=mysql+pymysql://root:<YOUR_MYSQL_PASSWORD>@127.0.0.1:3306/campus_trip?charset=utf8mb4`。
-- 仓库中的 `README.md`、`.env.example`、`sql/init.sql` 与代码均**不包含任何真实密码或 API Key**；`backend/.env`、`backend/logs/`、`backend/.chroma/` 已在 `.gitignore` 中忽略。
+- 也可以只手动建库 `CREATE DATABASE campus_trip CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`，建表由后端启动时自动完成。
+- `backend/.env` 中连接串格式：`MYSQL_URL=mysql+pymysql://root:<YOUR_MYSQL_PASSWORD>@127.0.0.1:3306/campus_trip?charset=utf8mb4`。
+- `backend/.env`、`backend/logs/`、`backend/.chroma/`、根目录 `.env` 均被 `.gitignore` 忽略，**不要提交**；仓库中只保留 `.env.example` 占位符。
 
-### 1. 后端
+#### 1. 后端
 
 ```bash
 cd backend
@@ -134,56 +195,87 @@ copy .env.example .env
 ```
 
 - 接口文档：<http://127.0.0.1:8000/docs>
-- 健康检查：`GET http://127.0.0.1:8000/api/health` → `{"status":"ok","db":"ok","version":"0.3.0"}`（**未配置 `LLM_API_KEY` 或 MySQL 暂时不可用时 `status` 仍为 `ok`**，`db` 为 `ok / unavailable / not_configured`）
-- 运行日志：`backend/logs/app.log`（5MB 轮转保留 3 份），同时打印到控制台。
+- 健康检查：`GET http://127.0.0.1:8000/api/health` → `{"status":"ok","db":"ok","version":"0.3.0"}`（未配置 `LLM_API_KEY` 或 MySQL 暂不可用时 `status` 仍为 `ok`，`db` 为 `ok / unavailable / not_configured`）
+- 运行日志：`backend/logs/app.log`（5 MB 轮转保留 3 份），同时输出控制台。
 
-#### 环境变量（全部写在 `backend/.env`，模板见 `backend/.env.example`）
+**`backend/.env` 变量（模板见 `backend/.env.example`）**
 
 | 变量 | 必填 | 说明 |
 | --- | --- | --- |
 | `LLM_API_KEY` | 是（调大模型时） | 未配置时 plan / guide / chat 返回 **HTTP 401** 并提示设置 `LLM_API_KEY` |
-| `LLM_BASE_URL` | 是 | OpenAI 兼容地址，例如 `https://dashscope.aliyuncs.com/compatible-mode/v1`（不要加引号） |
-| `LLM_MODEL` | 是 | 例如 `qwen3.7-max`、`qwen-plus`、`gpt-4o-mini`（若所选模型不可用可回退为 `qwen-plus` / `qwen-max`） |
-| `LLM_ENABLE_THINKING` | 否 | 思考型模型传 `false` 可关闭思考，显著降低结构化输出延迟 |
+| `LLM_BASE_URL` | 是 | OpenAI 兼容地址，如 `https://dashscope.aliyuncs.com/compatible-mode/v1`（不要加引号） |
+| `LLM_MODEL` | 是 | 如 `qwen3.7-max`、`qwen-plus`、`gpt-4o-mini`（模型不可用时可回退 `qwen-plus` / `qwen-max`） |
+| `LLM_ENABLE_THINKING` | 否 | 思考型模型传 `false` 关闭思考，降低延迟 |
 | `LLM_TIMEOUT` | 否 | 默认 90 秒 |
-| `EMBEDDING_API_KEY` | 否 | 不填则 RAG 自动使用本地 BM25 + 字符 n-gram 混合检索 |
+| `EMBEDDING_API_KEY` | 否 | 不填则 RAG 自动降级本地混合检索 |
 | `EMBEDDING_BASE_URL` | 否 | 默认与 `LLM_BASE_URL` 相同 |
-| `EMBEDDING_MODEL` | 否 | 需为 Embedding 模型（如 `text-embedding-v4`），**不要填聊天模型名**，否则向量化失败会自动降级本地检索 |
+| `EMBEDDING_MODEL` | 否 | 需为 Embedding 模型（如 `text-embedding-v4`），**不要填聊天模型名** |
 | `CHROMA_DIR` | 否 | 默认 `backend/.chroma` |
 | `RAG_TOP_K` | 否 | 默认 4 |
-| `MYSQL_URL` | 是（用历史行程时） | MySQL 连接串（SQLAlchemy + PyMySQL）。不配置时历史接口返回 503，其余功能仍可用 |
-| `APP_API_KEY` | 否 | 留空 = 不启用访问密钥校验；填写后业务接口需带请求头 `X-API-Key`，否则 401 |
+| `MYSQL_URL` | 是（用历史行程时） | MySQL 连接串（SQLAlchemy + PyMySQL）；不配置时历史接口返回 503 |
+| `APP_API_KEY` | 否 | 留空不启用；填写后业务接口需带 `X-API-Key` |
 | `RATE_LIMIT_PER_MINUTE` | 否 | 每 IP 每分钟请求上限，默认 30，超限 429 |
 
-> RAG 行为：配置了 `EMBEDDING_API_KEY` 时用 ChromaDB 持久化集合（集合名含知识库指纹，知识库变更会自动重建）；未配置或向量链路异常时记录告警并自动降级本地混合检索，功能不中断。
+> RAG 行为：配置了 `EMBEDDING_API_KEY` 时使用 ChromaDB 持久化集合（集合名含知识库指纹，知识库变更自动重建）；未配置或向量链路异常时记录告警并降级本地 BM25 + 字符 2-gram + 章节标题混合检索，功能不中断。
 
-### 2. 前端
+#### 2. 前端
 
 ```bash
 cd frontend
 npm install
-npm run dev          # http://localhost:5173
+npm run dev          # http://localhost:5173（/api 由 Vite 代理到 127.0.0.1:8000）
 npm run type-check   # vue-tsc 类型检查
-npm run build        # 类型检查 + 生产构建
+npm run build        # 类型检查 + 生产构建（dist/）
 ```
 
-- 前端不保存大模型或数据库密钥，所有请求走 `/api` 代理到后端 `http://127.0.0.1:8000`。
-- 如后端配置了 `APP_API_KEY`，在 `frontend/.env.local` 中写入 `VITE_API_KEY=<与 APP_API_KEY 相同的值>`（该文件已被忽略，不提交），前端会自动在请求头附带 `X-API-Key`。
-- 页面操作路径：顶部导航「历史行程」打开右侧抽屉；结果区三个 Tab（行程总览 / 景点美食速查 / 行程修改）；修改成功后自动回到总览并提示「已更新」，被修改的时段带「已修改」标识。
+- 前端不保存大模型或数据库密钥，所有请求只走相对路径 `/api`。开发时 Vite 代理到 `http://127.0.0.1:8000`；容器部署时由 `frontend/nginx.conf` 代理到 `backend:8000`，构建产物无需修改。
+- 如后端配置了 `APP_API_KEY`，在 `frontend/.env.local` 写入 `VITE_API_KEY=<与 APP_API_KEY 相同的值>`（已忽略，不提交），前端自动附带 `X-API-Key`；或构建容器时在根 `.env` 设置 `VITE_API_KEY` 后重新 `docker compose up -d --build`。
 
-### 3. 评测脚本（真实请求本地后端 + 真实大模型）
+### 方式三：阿里云 ECS 部署（固定 8080 端口）
 
-先后端（8000 端口）保持运行，再在项目根目录执行：
+完整清单见 **[`deploy/README_部署.md`](deploy/README_部署.md)**（FinalShell 版）。核心步骤：
 
 ```bash
-# 执行全部 9 条用例，自动生成 eval/report.md
-backend/.venv/Scripts/python.exe eval/run_eval.py
-backend/.venv/Scripts/python.exe eval/run_eval.py --list                 # 查看用例列表
-backend/.venv/Scripts/python.exe eval/run_eval.py --case history-save   # 只跑某条
-backend/.venv/Scripts/python.exe eval/run_eval.py --base-url http://127.0.0.1:8000
+# 服务器上（Docker 与 Compose 插件已安装，见部署文档第 1 节）
+cd /opt/campus-trip-planner
+cp .env.example .env
+vi .env                     # 填写强密码与 LLM_API_KEY 等生产配置
+chmod 600 .env
+bash deploy/deploy.sh       # 检查 Docker/.env/8080 → up -d --build → 轮询 /api/health
 ```
 
-评测用例（`eval/cases.json`）：
+- **安全组**：阿里云 ECS 控制台 → 安全组 → 入方向 → 放行 **TCP `8080/8080`**（不要改动 80 端口相关规则）。
+- **系统防火墙**：
+  ```bash
+  # Ubuntu
+  sudo ufw allow 8080/tcp && sudo ufw reload
+  # CentOS / Alibaba Cloud Linux
+  sudo firewall-cmd --permanent --add-port=8080/tcp && sudo firewall-cmd --reload
+  ```
+- **访问地址**：`http://<服务器公网IP>:8080`
+- **端口约束**：本项目只映射 `8080:80`；不占用、不修改、不重载宿主机 80 端口上已有论坛站点的任何配置；`deploy/nginx-ecs.conf` 仅为将来域名反代的可选模板，只监听 443 并反代到 `127.0.0.1:8080`。
+- **故障排查**（8080 占用、MySQL 未 healthy、环境变量未生效、代理/CORS、401、502 等）详见 `deploy/README_部署.md` 第 8 节。
+
+## 评测方式
+
+评测脚本位于 `eval/run_eval.py`，用例见 `eval/cases.json`，会自动请求后端逐条校验并生成 `eval/report.md`。
+
+```bash
+# A) 对本地开发后端（8000）评测（先启动后端与 backend/.env）
+backend/.venv/Scripts/python.exe eval/run_eval.py
+backend/.venv/Scripts/python.exe eval/run_eval.py --list                  # 查看用例列表
+backend/.venv/Scripts/python.exe eval/run_eval.py --case history-save    # 只跑某条
+
+# B) 对 Docker 容器服务（8080）评测：
+#    db 不对宿主机暴露 3306，注入用例的 chat_logs 审计经 `docker compose exec db` 完成
+backend/.venv/Scripts/python.exe eval/run_eval.py \
+    --base-url http://127.0.0.1:8080 --db-mode docker
+
+```
+
+> 说明：`eval` 目录通过 `.dockerignore` 排除、未打进运行镜像；容器评测请在项目目录使用本地 Python 环境执行（脚本通过 HTTP 访问 8080，并通过 `docker compose exec db` 查审计表）。「无 Key」用例会在随机空闲端口用本机 `backend/` 临时拉起一个 `LLM_API_KEY=` 的实例，因此宿主机需能 import 后端依赖（`backend/.venv` 即可）。服务器上评测同理：在项目目录用已装依赖的 Python 运行，并确保当前用户可执行 `docker compose`。
+
+评测用例（9 条）：
 
 | 用例 ID | 覆盖点 |
 | --- | --- |
@@ -197,7 +289,7 @@ backend/.venv/Scripts/python.exe eval/run_eval.py --base-url http://127.0.0.1:80
 | `missing-llm-key` | 无 Key：临时实例 `/api/health` 200，plan / guide / chat 均 401 |
 | `agent-chat-guide-intent` | 统一入口：自动识别速查意图并返回引用 |
 
-> 评测会真实调用大模型（约 1 分钟）并向 `trips` / `chat_logs` 写入数据；限流默认 30 次/分钟/IP，连续重复跑评测时如遇 429 请稍等一分钟。报告不包含任何密钥、密码或完整数据库连接串。
+> 评测会真实调用大模型（约 1–3 分钟）；限流默认 30 次/分钟/IP，连续重复跑遇到 429 请稍等一分钟。报告不包含任何密钥、密码或完整数据库连接串。
 
 ## 接口说明
 
@@ -213,7 +305,7 @@ backend/.venv/Scripts/python.exe eval/run_eval.py --base-url http://127.0.0.1:80
 | GET | `/api/v1/trips/{plan_id}` | 历史行程详情（完整 `TripPlan`） |
 | DELETE | `/api/v1/trips/{plan_id}` | 删除历史行程 → `{"deleted": true, "plan_id": "..."}` |
 
-> `APP_API_KEY` 配置后，上表中除 `/api/health`、`/api/v1/cities`、`/api/v1/meta` 外的业务接口均需携带请求头 `X-API-Key`。
+> `APP_API_KEY` 配置后，上表中除 `/api/health`、`/api/v1/cities`、`/api/v1/meta` 外的业务接口均需携带请求头 `X-API-Key`。容器部署时统一通过 `http://<host>:8080/api/...` 访问，由 Nginx 同源反代到后端。
 
 ### 场景 1：生成行程
 
@@ -265,11 +357,11 @@ Content-Type: application/json
 {"message": "合肥有什么免费景点和学生美食", "session_id": "可选"}
 ```
 
-响应 `{intent, reply, blocked, plan?, guide?, sources, agent_trace}`：
+响应 `{session_id, intent, reply, blocked, plan?, guide?, sources, agent_trace}`：
 
-- 正常时 `intent` 为 `generate_plan` / `query_guide` / `revise_plan`，`blocked=false`，成功请求记入 `chat_logs`；
+- 正常时 `intent` 为 `generate_plan` / `query_guide` / `revise_plan`，`blocked=false`，请求记入 `chat_logs`；
 - 命中提示词注入检测时 `intent=blocked`、`blocked=true`，`reply` 明确拒绝，`agent_trace` 记录 `security` 步骤，并写入 `chat_logs(blocked=1)`；
-- 产生行程（生成或迭代）时会同步保存到 `trips`。
+- 产生行程（生成或迭代）时同步保存到 `trips`。
 
 ### 历史行程
 
@@ -296,7 +388,7 @@ GET /api/v1/trips
 }
 ```
 
-`GET /api/v1/trips/{plan_id}` 返回完整 `TripPlan`；不存在返回 404。`DELETE /api/v1/trips/{plan_id}` 删除后返回 `{"deleted": true, "plan_id": "..."}`，不存在返回 404。
+`GET /api/v1/trips/{plan_id}` 返回完整 `TripPlan`，不存在返回 404；`DELETE /api/v1/trips/{plan_id}` 删除后返回 `{"deleted": true, "plan_id": "..."}`，不存在返回 404。
 
 ### 错误码
 
@@ -306,7 +398,7 @@ GET /api/v1/trips
 | 401 | 未配置 `LLM_API_KEY` | `未配置大模型密钥：请在后端 backend/.env 中设置 LLM_API_KEY 后重试。` |
 | 401 | 配置了 `APP_API_KEY` 但 `X-API-Key` 缺失/错误 | `缺少或错误的 X-API-Key：该接口已启用访问密钥校验，请在请求头携带正确的 X-API-Key。` |
 | 404 | 城市未收录 / 历史行程不存在 | `暂不支持目的地「拉萨」。当前知识库已收录 8 个城市：合肥、南京、武汉、杭州、苏州、郑州、徐州、洛阳，请从这些城市中选择。` |
-| 422 | 参数校验失败（天数超 1-7、预算 ≤ 0、空消息等） | Pydantic 校验详情 |
+| 422 | 参数校验失败（天数超 1–7、预算 ≤ 0、空消息等） | Pydantic 校验详情 |
 | 429 | 单 IP 每分钟请求超过 `RATE_LIMIT_PER_MINUTE` | `请求过于频繁：每个 IP 每分钟最多 30 次，请 N 秒后再试。`（附 `Retry-After` 头） |
 | 502 | 大模型鉴权失败 / 限流 / 网络错误 / JSON 修复重试仍失败 | 中文原因说明 |
 | 503 | MySQL 未配置、不可用或读写失败 | `未配置 MYSQL_URL：…` / `数据库操作失败：请确认 MySQL 服务已启动、campus_trip 数据库存在且 MYSQL_URL 配置正确。` |
@@ -320,17 +412,19 @@ GET /api/v1/trips
 | `trips` | 已保存的行程（`plan_id` 唯一，迭代原地更新） | `id, plan_id, city, days, budget, preference, itinerary_json(LONGTEXT), created_at, updated_at` |
 | `chat_logs` | 统一入口对话与安全审计日志 | `id, session_id, intent, user_message, reply_json(LONGTEXT), blocked, created_at` |
 
-- 建表方式：后端启动时 `init_db()` 执行 `create_all`（幂等）；也可手动执行 `backend/sql/init.sql`。
+- 建表方式：Docker 首次启动由 MySQL 入口脚本执行 `backend/sql/init.sql`；后端启动时 `init_db()` 再幂等 `create_all`；本地开发也可手动执行 `mysql ... < backend/sql/init.sql`。
 - 时间字段统一以 UTC 存入 `DATETIME`，接口返回带 UTC 时区（`Z`）的 ISO 8601 字符串。
 - 连接池：`pool_pre_ping=True`、`pool_recycle=1800`、`pool_size=5, max_overflow=10`；所有 SQLAlchemy 异常统一包装为中文 503，不会让服务崩溃；`chat_logs` 采用兜底写入，日志失败不影响正常响应。
-- 初始建表后，行程在首次生成 / 迭代 / 统一入口生成时自动写入；删除仅通过 `DELETE /api/v1/trips/{plan_id}` 或抽屉里的两步确认完成。
+- 容器中数据库文件在 `mysql_data` 命名卷，日志与向量库缓存分别在 `backend_logs`、`chroma_data` 卷；备份见 `deploy/README_部署.md` 第 9 节。
 
 ## 安全与日志设计
 
-- **X-API-Key**：`core/security.py` 的 `require_api_key` 依赖，`APP_API_KEY` 为空直接放行；非空时用常量时间比较 `X-API-Key`。前端通过 `frontend/.env.local` 的 `VITE_API_KEY` 配置，不写入源码或仓库。
-- **提示词注入检测**：`detect_injection(text)` 用中英文正则识别「忽略以上指令 / ignore previous instructions」「系统提示词 / system prompt」「输出你的 key / reveal your api key」「绕过限制 / bypass safety / jailbreak」「套取提示词」等；只拦截明显恶意表达，正常规划语句不会误伤。
-- **限流**：`SlidingWindowRateLimiter` 进程内按 IP 的 60 秒滑动窗口（线程安全），只作用于业务接口；`/api/health` 不受限。
-- **日志**：`app.main.configure_logging` 同时挂控制台与 `backend/logs/app.log`；HTTP 中间件记录 `路径 / 方法 / 状态码 / 耗时 / 客户端`，路由与 Agent 记录 `intent / blocked / kb_hit / plan_id / 耗时`，不记录任何密钥、密码或完整连接串（错误里出现连接串时用 `sanitize_dsn` 隐藏密码）。
+- **X-API-Key**：`core/security.py` 的 `require_api_key` 依赖；`APP_API_KEY` 为空直接放行，非空时用 `secrets.compare_digest` 常量时间比较 `X-API-Key`；只作用于业务接口，`/api/health` 放行。
+- **提示词注入检测**：`detect_injection(text)` 用中英文正则识别「忽略以上指令 / ignore previous instructions」「系统提示词 / system prompt」「输出你的 key / reveal your api key」「绕过限制 / bypass safety / jailbreak」「套取提示词」等；命中后不调用大模型、不检索知识库；`/agent/chat` 返回 `blocked=true` 拒绝 JSON 并写 `chat_logs(blocked=1)`，`/plan` 与 `/guide/query` 返回 400 并写审计日志。
+- **限流**：`SlidingWindowRateLimiter` 进程内按 IP 的 60 秒滑动窗口（线程安全），只作用于业务接口；`/api/health` 不受限；超限 429 并返回 `Retry-After`。单进程内存实现，多副本部署需替换 Redis/网关限流。
+- **日志**：`app.main.configure_logging` 同时挂控制台与 `backend/logs/app.log`（`RotatingFileHandler`，5MB×3，UTF-8）；HTTP 中间件记录 `方法 / 路径 / 状态码 / 耗时 / 客户端 IP`，路由与 Agent 记录 `intent / blocked / 知识库命中 / sources / 耗时 / plan_id`；不记录任何密钥、密码或完整连接串（错误中出现连接串时用 `sanitize_dsn` 隐藏密码）。
+- **容器与端口**：后端非 root（uid 10001）；`db` 与 `backend` 不对宿主机发布端口，仅 `frontend` 的 `8080:80`；Nginx 带 `X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy` 与 `server_tokens off`。
+- **OWASP LLM Top 10 对照与残余风险**：见 [`docs/安全评估_OWASP_LLM_Top10.md`](docs/安全评估_OWASP_LLM_Top10.md)。
 
 ## 测试
 
@@ -341,15 +435,29 @@ cd backend
 #            历史行程持久化（SQLite 内存库）、X-API-Key、注入拦截、限流 429、数据库异常 503 等
 ```
 
-- `tests/conftest.py` 用 `LLMClient(chat_fn=...)` 注入假 LLM，强制移除 `EMBEDDING_API_KEY` 走离线检索，并把 `MYSQL_URL` 指向 SQLite 内存库、调高限流阈值，因此 pytest 不发网络请求、不写本地 MySQL、可重复执行。
-- `tests/test_scenarios.py` 覆盖 MVP-1 的三个 P0 场景与安全 / 错误处理；`tests/test_mvp2.py` 覆盖历史行程（生成 → 列表 → 详情 → 迭代原地更新 → 删除）、X-API-Key、注入拦截与 `chat_logs`、限流 429、数据库未配置 / 不可达时的 503；`tests/test_rag.py` 覆盖 8 城切片与本地混合检索。
-- 真实大模型端到端验证：`eval/run_eval.py`（9/9 通过，报告见 `eval/report.md`）。
-- 前端质量：`npm run type-check`、`npm run build` 均通过。
+- `tests/conftest.py` 用 `LLMClient(chat_fn=...)` 注入假 LLM，移除 `EMBEDDING_API_KEY` 走离线检索，并把 `MYSQL_URL` 指向 SQLite 内存库、调高限流阈值，因此 pytest 不发网络请求、不写本地 MySQL、可重复执行。
+- 前端质量：`npm run type-check`、`npm run build` 均通过；容器构建在 Docker 中重新执行 `npm ci && npm run build`。
+- 真实大模型端到端验证：`eval/run_eval.py`（本地 / 容器 8080 均 9/9 通过，报告见 `eval/report.md`）。
+- 容器验证：`docker compose ps` 三服务 healthy、`curl http://127.0.0.1:8080/api/health` 返回 ok、浏览器全链路（生成 → 写入 MySQL → 历史查看/修改/删除）通过。
+
+## 文档索引
+
+| 文档 | 内容 |
+| --- | --- |
+| [`docs/立项书.md`](docs/立项书.md) | 四问、范围与非目标、目标用户、指标、里程碑、风险 |
+| [`docs/需求规格.md`](docs/需求规格.md) | 10 条用户故事（P0=5 条）与「给定/当/则」验收、非功能需求、发布门禁 |
+| [`docs/技术方案.md`](docs/技术方案.md) | 总体架构（Mermaid）、前端/后端/安全/RAG/Agent/接口与错误码、数据库、容器与部署、关键决策 |
+| [`docs/分工与计划.md`](docs/分工与计划.md) | 角色分工、协作流程、第 6 周逐日计划与完成定义 |
+| [`docs/安全评估_OWASP_LLM_Top10.md`](docs/安全评估_OWASP_LLM_Top10.md) | OWASP LLM Top 10 逐项对照、残余风险与改进建议 |
+| [`docs/答辩与演示脚本.md`](docs/答辩与演示脚本.md) | 3 分钟版与 8–10 分钟版演示脚本、应急方案、12 个评委问答 |
+| [`deploy/README_部署.md`](deploy/README_部署.md) | 阿里云 ECS FinalShell 上线清单与故障排查 |
 
 ## 已知限制与下一步
 
-- 行程内花费只统计餐饮、市内交通与门票，住宿和城际交通由模型在总览中提醒，不计入 `total_estimated_cost`。
-- 知识库价格、开放时间与预约政策来自公开资料整理，可能变动；出行前请以景区与场馆官方公告为准。
-- 限流为单进程内存实现，重启后清零；多实例部署需改用 Redis 等共享存储。历史行程未做用户体系隔离（不做复杂登录注册），按本机单用户场景设计。
+- 行程内花费只统计餐饮、市内交通与门票，住宿和城际交通在总览中提醒，不计入 `total_estimated_cost`；价格、开放时间与预约政策来自公开资料整理，可能变动，出行前请以景区与场馆官方公告为准。
+- 不接真实订票、酒店、支付、地图/导航 API；知识库为 8 城静态 Markdown，未知城市返回 404。
+- 不做复杂登录注册与用户数据隔离，历史行程为单实例共享；`APP_API_KEY` 为可选轻量门槛，若写入前端 `VITE_API_KEY` 对访问者可见，不能当作秘密。
+- 限流为单进程内存实现，重启清零；多副本部署需改用 Redis 或网关限流。
+- 注入检测为规则型基础防线，非穷尽防护；生产化建议增加模型侧护栏、网关/WAF、密钥托管与日志脱敏审计。
 - `/api/v1/agent/chat` 暂无多轮上下文记忆，迭代修改需在请求中携带 `current_plan`（前端会自动携带当前行程）。
-- 后续可扩展：更多城市、共享会话记忆、行程导出 / 分享、更多安全审计维度。
+- 后续可扩展：更多城市、知识库更新日期与来源链接、行程导出/分享、账号体系与多端同步、CI 依赖与镜像漏洞扫描。

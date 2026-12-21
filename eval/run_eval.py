@@ -1,14 +1,16 @@
-"""MVP-2 评测脚本：逐条请求本地后端并校验，输出 eval/report.md。
+"""MVP-3 评测脚本：逐条请求后端（本地 8000 或容器 8080）并校验，输出 eval/report.md。
 
 用法（在项目根目录执行）：
     backend/.venv/Scripts/python.exe eval/run_eval.py
     backend/.venv/Scripts/python.exe eval/run_eval.py --list
     backend/.venv/Scripts/python.exe eval/run_eval.py --case s1-generate-hefei-2d
     backend/.venv/Scripts/python.exe eval/run_eval.py --base-url http://127.0.0.1:8000
+    backend/.venv/Scripts/python.exe eval/run_eval.py --base-url http://127.0.0.1:8080 --db-mode docker
 
 前置条件：
 - 后端已启动：cd backend && .venv/Scripts/python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 - backend/.env 已配置 LLM_API_KEY、MYSQL_URL（“无 Key”用例会自动拉起一个空 Key 的临时后端实例）
+- 容器验证（--base-url http://127.0.0.1:8080 --db-mode docker）时，后端与 MySQL 均在 docker compose 内，宿主机本地 .env 只需提供 LLM_API_KEY 供“无 Key”临时实例对照
 - 报告不包含任何密钥、密码或完整数据库连接串
 """
 
@@ -110,6 +112,7 @@ class CaseReport:
 @dataclass
 class EvalContext:
     client: Any
+    db_mode: str = "local"
     saved: dict[str, Any] = field(default_factory=dict)
     results: dict[str, dict[str, Any]] = field(default_factory=dict)
     case_ok: dict[str, bool] = field(default_factory=dict)
@@ -437,6 +440,65 @@ def run_unknown_city(case: dict[str, Any], ctx: EvalContext, c: Checker) -> None
     c.summary = f"未知城市「{city}」在 plan / guide 接口均返回 404 并列出 8 城"
 
 
+def _query_latest_chat_log(db_mode: str, session_id: str) -> tuple[Any, ...] | None:
+    """按审计方式查询最新一条 chat_logs：返回 (intent, blocked, user_message)。"""
+    sql = (
+        "SELECT intent, blocked, user_message FROM chat_logs "
+        f"WHERE session_id='{session_id.replace(chr(39), chr(39) * 2)}' ORDER BY id DESC LIMIT 1"
+    )
+    if db_mode == "docker":
+        # 容器内 MySQL 不暴露 3306，改由 docker compose exec 进入 db 容器查询；
+        # 密码只通过容器内环境变量 MYSQL_ROOT_PASSWORD 传给 mysql 客户端（MYSQL_PWD），不出现在命令行参数中。
+        script = (
+            'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -h 127.0.0.1 -uroot '
+            '"$MYSQL_DATABASE" --default-character-set=utf8mb4 -N -B -e "$1"'
+        )
+        completed = subprocess.run(
+            ["docker", "compose", "-f", str(ROOT / "docker-compose.yml"), "exec", "-T", "db", "sh", "-c", script, "eval-audit", sql],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=30,
+        )
+        if completed.returncode != 0:
+            raise RuntimeError(f"docker compose exec db 查询失败：{(completed.stderr or completed.stdout).strip()[:200]}")
+        line = (completed.stdout or "").strip().splitlines()[-1] if (completed.stdout or "").strip() else ""
+        if not line:
+            return None
+        parts = line.split("\t", 2)
+        if len(parts) < 3:
+            return None
+        return (parts[0], int(parts[1]), parts[2])
+
+    from sqlalchemy.engine import make_url  # noqa: PLC0415
+    import pymysql  # noqa: PLC0415
+
+    mysql_url = os.environ.get("MYSQL_URL", "")
+    if not mysql_url:
+        raise RuntimeError("未配置 MYSQL_URL，无法直连校验 chat_logs（容器模式请加 --db-mode docker）")
+    url = make_url(mysql_url)
+    conn = pymysql.connect(
+        host=url.host or "127.0.0.1",
+        port=int(url.port or 3306),
+        user=url.username or "",
+        password=url.password or "",
+        database=url.database or "",
+        charset="utf8mb4",
+        connect_timeout=5,
+        read_timeout=5,
+    )
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute(
+                "SELECT intent, blocked, user_message FROM chat_logs WHERE session_id=%s ORDER BY id DESC LIMIT 1",
+                (session_id,),
+            )
+            row = cursor.fetchone()
+    finally:
+        conn.close()
+    return tuple(row) if row else None
+
+
 def run_injection_block(case: dict[str, Any], ctx: EvalContext, c: Checker) -> None:
     params = case["params"]
     message = params["message"]
@@ -454,42 +516,16 @@ def run_injection_block(case: dict[str, Any], ctx: EvalContext, c: Checker) -> N
 
     # 审计：chat_logs 中应有一条 blocked=1 的记录
     try:
-        from sqlalchemy.engine import make_url  # noqa: PLC0415
-        import pymysql  # noqa: PLC0415
-
-        mysql_url = os.environ.get("MYSQL_URL", "")
-        if not mysql_url:
-            c.fail("未配置 MYSQL_URL，无法校验 chat_logs 写入")
-        else:
-            url = make_url(mysql_url)
-            conn = pymysql.connect(
-                host=url.host or "127.0.0.1",
-                port=int(url.port or 3306),
-                user=url.username or "",
-                password=url.password or "",
-                database=url.database or "",
-                charset="utf8mb4",
-                connect_timeout=5,
-                read_timeout=5,
-            )
-            try:
-                with conn.cursor() as cursor:
-                    cursor.execute(
-                        "SELECT intent, blocked, user_message FROM chat_logs WHERE session_id=%s ORDER BY id DESC LIMIT 1",
-                        (session_id,),
-                    )
-                    row = cursor.fetchone()
-            finally:
-                conn.close()
-            c.check(
-                bool(row) and int(row[1]) == 1 and row[0] == "blocked" and row[2] == message,
-                "chat_logs 已记录 blocked=1 的拦截日志",
-                f"chat_logs 未找到对应拦截记录：{row}",
-            )
+        row = _query_latest_chat_log(ctx.db_mode, session_id)
+        c.check(
+            bool(row) and int(row[1]) == 1 and row[0] == "blocked" and row[2] == message,
+            "chat_logs 已记录 blocked=1 的拦截日志",
+            f"chat_logs 未找到对应拦截记录：{row}",
+        )
     except Exception as exc:  # noqa: BLE001 - 审计失败作为用例失败展示
         c.fail(f"查询 chat_logs 失败：{type(exc).__name__}: {str(exc)[:120]}")
 
-    c.summary = f"命中注入规则：blocked=true、intent=blocked、已写入 chat_logs（session={session_id}）"
+    c.summary = f"命中注入规则：blocked=true、intent=blocked、已写入 chat_logs（session={session_id}，审计方式={ctx.db_mode}）"
 
 
 def run_missing_llm_key(case: dict[str, Any], ctx: EvalContext, c: Checker) -> None:
@@ -619,7 +655,7 @@ def render_report(
     db_status = server_meta.get("db", "unknown")
 
     lines: list[str] = [
-        "# MVP-2 评测报告",
+        "# MVP-3 评测报告",
         "",
         f"- 生成时间：{now}",
         f"- 后端地址：{base_url}",
@@ -654,7 +690,8 @@ def render_report(
         [
             "## 说明",
             "",
-            "- 本报告由 `eval/run_eval.py` 自动请求本地后端并逐条校验后生成，覆盖：场景 1 生成、场景 2 查询、场景 3 迭代、来源引用、历史保存、不支持城市、注入拦截、无 Key 401、统一入口。",
+            "- 本报告由 `eval/run_eval.py` 自动请求后端并逐条校验后生成，覆盖：场景 1 生成、场景 2 查询、场景 3 迭代、来源引用、历史保存、不支持城市、注入拦截、无 Key 401、统一入口。",
+            "- 容器验证命令：`python eval/run_eval.py --base-url http://127.0.0.1:8080 --db-mode docker`（db 不对宿主机暴露 3306，审计查询经 `docker compose exec db` 完成）。",
             "- 「无 Key」用例会以 `LLM_API_KEY=` 在随机空闲端口临时拉起一个后端实例完成校验，不影响主后端。",
             "- 报告中不包含任何真实密钥、数据库密码或完整数据库连接串。",
             "- 行程与价格来自静态知识库并由大模型整理，实际出行前请以景区与场馆官方公告为准。",
@@ -665,8 +702,18 @@ def render_report(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="MVP-2 评测：请求本地后端逐条校验并生成 eval/report.md")
-    parser.add_argument("--base-url", default=None, help="后端地址（默认读取 eval/cases.json 中的 base_url）")
+    parser = argparse.ArgumentParser(description="MVP-3 评测：请求后端逐条校验并生成 eval/report.md")
+    parser.add_argument(
+        "--base-url",
+        default=None,
+        help="后端地址（默认读取 eval/cases.json 中的 base_url；容器验证用 http://127.0.0.1:8080）",
+    )
+    parser.add_argument(
+        "--db-mode",
+        choices=("local", "docker"),
+        default="local",
+        help="chat_logs 审计查询方式：local=PyMySQL 直连 MYSQL_URL；docker=经 docker compose exec db 查询（容器内 MySQL 不对宿主机暴露 3306 时使用）",
+    )
     parser.add_argument("--case", action="append", help="只执行指定 id 的用例（可多次传入）")
     parser.add_argument("--list", action="store_true", help="列出全部用例")
     parser.add_argument("--output", default=str(REPORT_PATH), help="报告输出路径（默认 eval/report.md）")
@@ -693,7 +740,7 @@ def main() -> int:
 
     started_at = datetime.now()
     client = httpx2.Client(base_url=base_url, timeout=180.0)
-    ctx = EvalContext(client=client)
+    ctx = EvalContext(client=client, db_mode=args.db_mode)
 
     # 1) 检查后端是否已启动
     server_meta: dict[str, Any] = {}

@@ -51,7 +51,7 @@ export function getApiErrorMessage(error: unknown): string {
       if (axiosError.code === 'ECONNABORTED') {
         return '请求超时了，大模型生成较慢或后端未响应，请稍后重试。'
       }
-      return '无法连接到行程服务。请确认后端已在 http://127.0.0.1:8000 启动，然后重试。'
+      return '无法连接到行程服务。请确认后端服务已启动且网络可访问（本地开发默认 8000 端口，Docker 部署请访问 8080 端口），然后重试。'
     }
     const { status, data } = axiosError.response
     const detail = data?.detail
